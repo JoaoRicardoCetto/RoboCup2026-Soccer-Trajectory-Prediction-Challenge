@@ -103,6 +103,7 @@ def generate_base_predictions(
     template_count: int,
     ball_template_weight: float,
     player_template_weight: float,
+    template_feature_mode: str,
     leave_one_out: bool,
     frames: int = PREDICT_FRAMES,
 ) -> dict[str, pd.DataFrame]:
@@ -116,6 +117,7 @@ def generate_base_predictions(
         template_count=template_count,
         ball_template_weight=ball_template_weight,
         player_template_weight=player_template_weight,
+        template_feature_mode=template_feature_mode,
         leave_one_out=leave_one_out,
         frames=frames,
         verbose=False,
@@ -425,4 +427,3 @@ def build_neural_report(
         )
     lines.append("")
     return "\n".join(lines)
-

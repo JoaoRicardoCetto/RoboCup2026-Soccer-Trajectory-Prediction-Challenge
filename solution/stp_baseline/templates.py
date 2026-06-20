@@ -7,10 +7,13 @@ import numpy as np
 import pandas as pd
 
 from .config import PredictionConfig
-from .constants import PREDICT_FRAMES
+from .constants import BALL_X_LIMIT, BALL_Y_LIMIT, PLAYER_X_LIMIT, PLAYER_Y_LIMIT, PREDICT_FRAMES
 from .evaluation import EvaluationResult, compute_scene_score, read_tracking_frames
 from .schema import evaluated_columns
 from .submission import generate_submission
+
+TEMPLATE_FEATURE_MODES = ("position", "motion")
+ATTACK_CONTEXT_PLAYERS = ["l9", "l10", "l11", "l8", "l7"]
 
 
 def object_names() -> list[str]:
@@ -18,17 +21,92 @@ def object_names() -> list[str]:
     return [columns[idx][:-2] for idx in range(0, len(columns), 2)]
 
 
-def scene_feature(df: pd.DataFrame) -> np.ndarray:
-    row = df.iloc[-1]
-    values = [float(row["b_x"]) / 55.0, float(row["b_y"]) / 34.0]
+def template_feature_modes() -> tuple[str, ...]:
+    return TEMPLATE_FEATURE_MODES
 
-    for player in ["l9", "l10", "l11", "l8", "l7"]:
+
+def averaged_velocity(df: pd.DataFrame, prefix: str, window: int = 5) -> tuple[float, float]:
+    vx_col = f"{prefix}_vx"
+    vy_col = f"{prefix}_vy"
+    if vx_col in df.columns and vy_col in df.columns:
+        recent_velocity = df[[vx_col, vy_col]].tail(window).to_numpy(dtype=float)
+        if len(recent_velocity) > 0:
+            return float(np.mean(recent_velocity[:, 0])), float(np.mean(recent_velocity[:, 1]))
+
+    x_col = f"{prefix}_x"
+    y_col = f"{prefix}_y"
+    recent_positions = df[[x_col, y_col]].tail(window + 1).to_numpy(dtype=float)
+    if len(recent_positions) < 2:
+        return 0.0, 0.0
+
+    delta = recent_positions[-1] - recent_positions[0]
+    steps = max(len(recent_positions) - 1, 1)
+    return float(delta[0] / steps), float(delta[1] / steps)
+
+
+def append_position_feature(values: list[float], df: pd.DataFrame, prefix: str, weight: float) -> None:
+    x_limit = BALL_X_LIMIT if prefix == "b" else PLAYER_X_LIMIT
+    y_limit = BALL_Y_LIMIT if prefix == "b" else PLAYER_Y_LIMIT
+    row = df.iloc[-1]
+    values.extend(
+        [
+            weight * float(row[f"{prefix}_x"]) / x_limit,
+            weight * float(row[f"{prefix}_y"]) / y_limit,
+        ]
+    )
+
+
+def append_motion_feature(values: list[float], df: pd.DataFrame, prefix: str, weight: float) -> None:
+    max_speed = 3.0 if prefix == "b" else 1.2
+    vx, vy = averaged_velocity(df, prefix)
+    speed = float(np.hypot(vx, vy))
+    if speed > 1e-6:
+        dir_x = vx / speed
+        dir_y = vy / speed
+    else:
+        dir_x = 0.0
+        dir_y = 0.0
+
+    values.extend(
+        [
+            weight * np.clip(vx / max_speed, -1.0, 1.0),
+            weight * np.clip(vy / max_speed, -1.0, 1.0),
+            weight * np.clip(speed / max_speed, 0.0, 1.0),
+            weight * dir_x,
+            weight * dir_y,
+        ]
+    )
+
+
+def scene_feature(df: pd.DataFrame, feature_mode: str = "position") -> np.ndarray:
+    if feature_mode not in TEMPLATE_FEATURE_MODES:
+        raise ValueError(f"Unknown template feature mode: {feature_mode}")
+
+    row = df.iloc[-1]
+    values: list[float] = []
+    append_position_feature(values, df, "b", weight=2.0 if feature_mode == "motion" else 1.0)
+
+    if feature_mode == "motion":
+        append_motion_feature(values, df, "b", weight=2.0)
         values.extend(
             [
-                float(row[f"{player}_x"]) / 55.0,
-                float(row[f"{player}_y"]) / 34.0,
+                (BALL_X_LIMIT - float(row["b_x"])) / (2.0 * BALL_X_LIMIT),
+                float(row["b_y"]) / BALL_Y_LIMIT,
             ]
         )
+
+    ball_x = float(row["b_x"])
+    ball_y = float(row["b_y"])
+    for player in ATTACK_CONTEXT_PLAYERS:
+        append_position_feature(values, df, player, weight=1.0)
+        if feature_mode == "motion":
+            append_motion_feature(values, df, player, weight=0.6)
+            player_x = float(row[f"{player}_x"])
+            player_y = float(row[f"{player}_y"])
+            relative_x = (player_x - ball_x) / (2.0 * PLAYER_X_LIMIT)
+            relative_y = (player_y - ball_y) / (2.0 * PLAYER_Y_LIMIT)
+            distance = float(np.hypot(player_x - ball_x, player_y - ball_y)) / 70.0
+            values.extend([0.8 * relative_x, 0.8 * relative_y, 0.8 * distance])
 
     return np.array(values, dtype=float)
 
@@ -38,6 +116,7 @@ def choose_template_names(
     input_frames: dict[str, pd.DataFrame],
     leave_one_out: bool,
     template_count: int = 1,
+    feature_mode: str = "position",
 ) -> list[str]:
     if template_count <= 0:
         raise ValueError("template_count must be positive.")
@@ -48,10 +127,12 @@ def choose_template_names(
     if not candidates:
         return []
 
-    target_feature = scene_feature(input_frames[target_name])
+    target_feature = scene_feature(input_frames[target_name], feature_mode)
     ranked = sorted(
         candidates,
-        key=lambda name: float(np.linalg.norm(target_feature - scene_feature(input_frames[name]))),
+        key=lambda name: float(
+            np.linalg.norm(target_feature - scene_feature(input_frames[name], feature_mode))
+        ),
     )
     return ranked[:template_count]
 
@@ -62,6 +143,7 @@ def choose_template_names_from_library(
     template_input_frames: dict[str, pd.DataFrame],
     exclude_matching_name: bool = True,
     template_count: int = 1,
+    feature_mode: str = "position",
 ) -> list[str]:
     if template_count <= 0:
         raise ValueError("template_count must be positive.")
@@ -72,11 +154,13 @@ def choose_template_names_from_library(
     if not candidates:
         return []
 
-    target_feature = scene_feature(target_df)
+    target_feature = scene_feature(target_df, feature_mode)
     ranked = sorted(
         candidates,
         key=lambda name: float(
-            np.linalg.norm(target_feature - scene_feature(template_input_frames[name]))
+            np.linalg.norm(
+                target_feature - scene_feature(template_input_frames[name], feature_mode)
+            )
         ),
     )
     return ranked[:template_count]
@@ -162,6 +246,7 @@ def generate_template_blend_submission(
     template_count: int = 1,
     ball_template_weight: float | None = None,
     player_template_weight: float | None = None,
+    template_feature_mode: str = "position",
     leave_one_out: bool = True,
     frames: int = PREDICT_FRAMES,
     verbose: bool = True,
@@ -183,6 +268,7 @@ def generate_template_blend_submission(
                 template_input_frames=template_input_frames,
                 exclude_matching_name=leave_one_out,
                 template_count=template_count,
+                feature_mode=template_feature_mode,
             )
             template_df = build_template_prediction_from_library(
                 target_input=input_frames[target_name],
@@ -210,6 +296,7 @@ def evaluate_template_blend(
     config: PredictionConfig,
     template_weights: list[float],
     template_count: int = 1,
+    template_feature_mode: str = "position",
     leave_one_out: bool = True,
     frames: int = PREDICT_FRAMES,
 ) -> list[tuple[float, EvaluationResult]]:
@@ -229,6 +316,7 @@ def evaluate_template_blend(
                 input_frames,
                 leave_one_out,
                 template_count=template_count,
+                feature_mode=template_feature_mode,
             )
             template_frames[target_name] = build_template_prediction(
                 target_name=target_name,
@@ -265,6 +353,7 @@ def evaluate_template_blend_from_library(
     config: PredictionConfig,
     template_weights: list[float],
     template_count: int = 1,
+    template_feature_mode: str = "position",
     frames: int = PREDICT_FRAMES,
 ) -> list[tuple[float, EvaluationResult]]:
     input_frames = read_tracking_frames(input_dir)
@@ -286,6 +375,7 @@ def evaluate_template_blend_from_library(
                 template_input_frames=template_input_frames,
                 exclude_matching_name=True,
                 template_count=template_count,
+                feature_mode=template_feature_mode,
             )
             template_frames[target_name] = build_template_prediction_from_library(
                 target_input=input_frames[target_name],
@@ -322,6 +412,7 @@ def evaluate_template_blend_pairs_from_library(
     config: PredictionConfig,
     template_weight_pairs: list[tuple[float, float]],
     template_count: int = 1,
+    template_feature_mode: str = "position",
     frames: int = PREDICT_FRAMES,
 ) -> list[tuple[tuple[float, float], EvaluationResult]]:
     input_frames = read_tracking_frames(input_dir)
@@ -343,6 +434,7 @@ def evaluate_template_blend_pairs_from_library(
                 template_input_frames=template_input_frames,
                 exclude_matching_name=True,
                 template_count=template_count,
+                feature_mode=template_feature_mode,
             )
             template_frames[target_name] = build_template_prediction_from_library(
                 target_input=input_frames[target_name],
@@ -379,6 +471,7 @@ def build_template_report(
     results: list[tuple[float, EvaluationResult]],
     leave_one_out: bool,
     template_count: int = 1,
+    template_feature_mode: str = "position",
 ) -> str:
     lines = [
         "# Template Blend Experiment Report",
@@ -387,6 +480,7 @@ def build_template_report(
         f"- Ground-truth directory: `{gt_dir}`",
         f"- Leave one out: {'yes' if leave_one_out else 'no'}",
         f"- Template count: {template_count}",
+        f"- Template feature mode: `{template_feature_mode}`",
         f"- Evaluated template weights: {len(results)}",
         "",
     ]
@@ -432,6 +526,7 @@ def build_template_library_report(
     template_gt_dir: Path,
     results: list[tuple[float, EvaluationResult]],
     template_count: int = 1,
+    template_feature_mode: str = "position",
 ) -> str:
     lines = [
         "# Template Library Experiment Report",
@@ -441,6 +536,7 @@ def build_template_library_report(
         f"- Template input directory: `{template_input_dir}`",
         f"- Template ground-truth directory: `{template_gt_dir}`",
         f"- Template count: {template_count}",
+        f"- Template feature mode: `{template_feature_mode}`",
         f"- Evaluated template weights: {len(results)}",
         "",
     ]
@@ -481,6 +577,7 @@ def build_template_pair_library_report(
     template_gt_dir: Path,
     results: list[tuple[tuple[float, float], EvaluationResult]],
     template_count: int = 1,
+    template_feature_mode: str = "position",
 ) -> str:
     lines = [
         "# Template Library Pair-Weight Experiment Report",
@@ -490,6 +587,7 @@ def build_template_pair_library_report(
         f"- Template input directory: `{template_input_dir}`",
         f"- Template ground-truth directory: `{template_gt_dir}`",
         f"- Template count: {template_count}",
+        f"- Template feature mode: `{template_feature_mode}`",
         f"- Evaluated weight pairs: {len(results)}",
         "",
     ]

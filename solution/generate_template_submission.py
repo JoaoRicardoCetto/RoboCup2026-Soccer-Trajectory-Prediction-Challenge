@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from stp_baseline.config import get_profile, profile_names
-from stp_baseline.templates import generate_template_blend_submission
+from stp_baseline.templates import generate_template_blend_submission, template_feature_modes
 
 
 def parse_args() -> argparse.Namespace:
@@ -54,6 +54,12 @@ def parse_args() -> argparse.Namespace:
         help="Number of nearest templates to average.",
     )
     parser.add_argument(
+        "--template-feature-mode",
+        choices=template_feature_modes(),
+        default="position",
+        help="Feature set used to retrieve nearest templates.",
+    )
+    parser.add_argument(
         "--allow-self-template",
         action="store_true",
         help="Allow a target file to use a same-named template. Use only for debugging.",
@@ -73,6 +79,7 @@ def main() -> None:
         template_count=args.template_count,
         ball_template_weight=args.ball_template_weight,
         player_template_weight=args.player_template_weight,
+        template_feature_mode=args.template_feature_mode,
         leave_one_out=not args.allow_self_template,
     )
 

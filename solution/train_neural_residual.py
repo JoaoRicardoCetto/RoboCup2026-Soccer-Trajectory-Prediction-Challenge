@@ -13,6 +13,7 @@ from stp_baseline.neural_residual import (
     save_model,
     train_residual_mlp,
 )
+from stp_baseline.templates import template_feature_modes
 
 
 def parse_args() -> argparse.Namespace:
@@ -45,6 +46,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--template-count", type=int, default=15)
     parser.add_argument("--ball-template-weight", type=float, default=0.75)
     parser.add_argument("--player-template-weight", type=float, default=0.80)
+    parser.add_argument(
+        "--template-feature-mode",
+        choices=template_feature_modes(),
+        default="position",
+        help="Feature set used to retrieve nearest templates.",
+    )
     parser.add_argument("--history-frames", type=int, default=6)
     parser.add_argument("--hidden-size", type=int, default=192)
     parser.add_argument("--epochs", type=int, default=300)
@@ -83,6 +90,7 @@ def main() -> None:
             template_count=args.template_count,
             ball_template_weight=args.ball_template_weight,
             player_template_weight=args.player_template_weight,
+            template_feature_mode=args.template_feature_mode,
             leave_one_out=True,
         )
         generate_base_predictions(
@@ -95,6 +103,7 @@ def main() -> None:
             template_count=args.template_count,
             ball_template_weight=args.ball_template_weight,
             player_template_weight=args.player_template_weight,
+            template_feature_mode=args.template_feature_mode,
             leave_one_out=True,
         )
 
@@ -146,6 +155,7 @@ def main() -> None:
                 "template_count": f"{args.template_count}",
                 "ball_template_weight": f"{args.ball_template_weight}",
                 "player_template_weight": f"{args.player_template_weight}",
+                "template_feature_mode": args.template_feature_mode,
                 "validation_error": f"{best.evaluation.overall_average_error:.6f}",
             },
         )
@@ -165,4 +175,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

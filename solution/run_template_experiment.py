@@ -4,7 +4,11 @@ import argparse
 from pathlib import Path
 
 from stp_baseline.config import get_profile, profile_names
-from stp_baseline.templates import build_template_report, evaluate_template_blend
+from stp_baseline.templates import (
+    build_template_report,
+    evaluate_template_blend,
+    template_feature_modes,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -35,6 +39,12 @@ def parse_args() -> argparse.Namespace:
         default=1,
         help="Number of nearest templates to average.",
     )
+    parser.add_argument(
+        "--template-feature-mode",
+        choices=template_feature_modes(),
+        default="position",
+        help="Feature set used to retrieve nearest templates.",
+    )
     parser.add_argument("--output", type=Path, help="Optional markdown report path.")
     return parser.parse_args()
 
@@ -51,6 +61,7 @@ def main() -> None:
         config=get_profile(args.profile),
         template_weights=parse_weights(args.weights),
         template_count=args.template_count,
+        template_feature_mode=args.template_feature_mode,
         leave_one_out=not args.use_self,
     )
     report = build_template_report(
@@ -59,6 +70,7 @@ def main() -> None:
         results,
         leave_one_out=not args.use_self,
         template_count=args.template_count,
+        template_feature_mode=args.template_feature_mode,
     )
     print(report)
 
