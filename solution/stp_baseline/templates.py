@@ -1,0 +1,198 @@
+from __future__ import annotations
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+import pandas as pd
+
+from .config import PredictionConfig
+from .constants import PREDICT_FRAMES
+from .evaluation import EvaluationResult, compute_scene_score, read_tracking_frames
+from .schema import evaluated_columns
+from .submission import generate_submission
+
+
+def object_names() -> list[str]:
+    columns = evaluated_columns()
+    return [columns[idx][:-2] for idx in range(0, len(columns), 2)]
+
+
+def scene_feature(df: pd.DataFrame) -> np.ndarray:
+    row = df.iloc[-1]
+    values = [float(row["b_x"]) / 55.0, float(row["b_y"]) / 34.0]
+
+    for player in ["l9", "l10", "l11", "l8", "l7"]:
+        values.extend(
+            [
+                float(row[f"{player}_x"]) / 55.0,
+                float(row[f"{player}_y"]) / 34.0,
+            ]
+        )
+
+    return np.array(values, dtype=float)
+
+
+def choose_template_names(
+    target_name: str,
+    input_frames: dict[str, pd.DataFrame],
+    leave_one_out: bool,
+) -> list[str]:
+    candidates = sorted(input_frames)
+    if leave_one_out:
+        candidates = [name for name in candidates if name != target_name]
+    if not candidates:
+        return []
+
+    target_feature = scene_feature(input_frames[target_name])
+    nearest = min(
+        candidates,
+        key=lambda name: float(np.linalg.norm(target_feature - scene_feature(input_frames[name]))),
+    )
+    return [nearest]
+
+
+def build_template_prediction(
+    target_name: str,
+    template_names: list[str],
+    input_frames: dict[str, pd.DataFrame],
+    gt_frames: dict[str, pd.DataFrame],
+    heuristic_df: pd.DataFrame,
+) -> pd.DataFrame:
+    target_input = input_frames[target_name]
+    output_df = heuristic_df.copy()
+
+    if not template_names:
+        return output_df
+
+    weight = 1.0 / len(template_names)
+    for obj in object_names():
+        target_x = float(target_input[f"{obj}_x"].iloc[-1])
+        target_y = float(target_input[f"{obj}_y"].iloc[-1])
+        dx = np.zeros(len(output_df), dtype=float)
+        dy = np.zeros(len(output_df), dtype=float)
+
+        for template_name in template_names:
+            template_input = input_frames[template_name]
+            template_gt = gt_frames[template_name]
+            template_x = float(template_input[f"{obj}_x"].iloc[-1])
+            template_y = float(template_input[f"{obj}_y"].iloc[-1])
+            dx += weight * (template_gt[f"{obj}_x"].to_numpy(dtype=float) - template_x)
+            dy += weight * (template_gt[f"{obj}_y"].to_numpy(dtype=float) - template_y)
+
+        output_df[f"{obj}_x"] = target_x + dx
+        output_df[f"{obj}_y"] = target_y + dy
+
+    return output_df
+
+
+def blend_predictions(
+    heuristic_df: pd.DataFrame,
+    template_df: pd.DataFrame,
+    template_weight: float,
+) -> pd.DataFrame:
+    output_df = heuristic_df.copy()
+    for column in evaluated_columns():
+        output_df[column] = (
+            (1.0 - template_weight) * heuristic_df[column].to_numpy(dtype=float)
+            + template_weight * template_df[column].to_numpy(dtype=float)
+        )
+    return output_df
+
+
+def evaluate_template_blend(
+    input_dir: Path,
+    gt_dir: Path,
+    config: PredictionConfig,
+    template_weights: list[float],
+    leave_one_out: bool = True,
+    frames: int = PREDICT_FRAMES,
+) -> list[tuple[float, EvaluationResult]]:
+    input_frames = read_tracking_frames(input_dir)
+    gt_frames = read_tracking_frames(gt_dir)
+    results: list[tuple[float, EvaluationResult]] = []
+
+    with TemporaryDirectory() as temp_dir:
+        heuristic_dir = Path(temp_dir) / "heuristic"
+        generate_submission(input_dir, heuristic_dir, frames, config, verbose=False)
+        heuristic_frames = read_tracking_frames(heuristic_dir)
+
+        template_frames: dict[str, pd.DataFrame] = {}
+        for target_name, heuristic_df in heuristic_frames.items():
+            template_names = choose_template_names(target_name, input_frames, leave_one_out)
+            template_frames[target_name] = build_template_prediction(
+                target_name=target_name,
+                template_names=template_names,
+                input_frames=input_frames,
+                gt_frames=gt_frames,
+                heuristic_df=heuristic_df,
+            )
+
+        for template_weight in template_weights:
+            scores = []
+            for target_name, heuristic_df in heuristic_frames.items():
+                prediction_df = blend_predictions(
+                    heuristic_df,
+                    template_frames[target_name],
+                    template_weight,
+                )
+                scores.append(compute_scene_score(target_name, prediction_df, gt_frames[target_name]))
+            results.append((template_weight, EvaluationResult(scores=scores)))
+
+    return sorted(
+        results,
+        key=lambda item: item[1].overall_average_error
+        if item[1].overall_average_error is not None
+        else float("inf"),
+    )
+
+
+def build_template_report(
+    input_dir: Path,
+    gt_dir: Path,
+    results: list[tuple[float, EvaluationResult]],
+    leave_one_out: bool,
+) -> str:
+    lines = [
+        "# Template Blend Experiment Report",
+        "",
+        f"- Input directory: `{input_dir}`",
+        f"- Ground-truth directory: `{gt_dir}`",
+        f"- Leave one out: {'yes' if leave_one_out else 'no'}",
+        f"- Evaluated template weights: {len(results)}",
+        "",
+    ]
+
+    if not results:
+        lines.append("No results were produced.")
+        lines.append("")
+        return "\n".join(lines)
+
+    best_weight, best_evaluation = results[0]
+    lines.extend(
+        [
+            "## Best Result",
+            "",
+            f"- Template weight: `{best_weight:.2f}`",
+            f"- Overall average error: `{best_evaluation.overall_average_error:.4f}`",
+            "",
+            "| Weight | Overall Average Error | Endpoint Error |",
+            "| ---: | ---: | ---: |",
+        ]
+    )
+
+    for weight, evaluation in results:
+        endpoint_error = float(np.mean([score.endpoint_error for score in evaluation.scores]))
+        lines.append(
+            f"| {weight:.2f} | {evaluation.overall_average_error:.4f} | "
+            f"{endpoint_error:.4f} |"
+        )
+
+    lines.extend(["", "## Best Scene Scores", "", "| File | Average Error | Endpoint Error |"])
+    lines.append("| --- | ---: | ---: |")
+    for score in best_evaluation.scores:
+        lines.append(f"| `{score.filename}` | {score.average_error:.4f} | {score.endpoint_error:.4f} |")
+
+    lines.append("")
+    return "\n".join(lines)
+

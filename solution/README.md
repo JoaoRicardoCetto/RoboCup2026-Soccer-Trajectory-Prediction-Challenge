@@ -56,6 +56,12 @@ python solution/run_experiments.py --input example/test-data --gt example/ground
 The experiment runner caches input and ground-truth dataframes during each run
 so larger parameter sweeps avoid repeated parsing of the same CSV files.
 
+Evaluate a leave-one-out nearest-template blend:
+
+```bash
+python solution/run_template_experiment.py --input .agent/local-validation/input --gt .agent/local-validation/ground-truth --output .agent/template-experiments.md
+```
+
 ## Approach
 
 The current implementation is intentionally simple:
