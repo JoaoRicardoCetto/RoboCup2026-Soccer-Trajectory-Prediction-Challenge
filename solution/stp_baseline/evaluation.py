@@ -70,16 +70,30 @@ def tracking_files(folder: Path) -> list[Path]:
     return sorted(folder.glob("*.tracking.csv"))
 
 
+def read_tracking_frames(folder: Path) -> dict[str, pd.DataFrame]:
+    return {
+        path.name: pd.read_csv(path, index_col="#")
+        for path in tracking_files(folder)
+    }
+
+
 def validate_submission(
     input_dir: Path,
     submit_dir: Path,
     frames: int = PREDICT_FRAMES,
 ) -> ValidationResult:
+    return validate_submission_frames(read_tracking_frames(input_dir), submit_dir, frames)
+
+
+def validate_submission_frames(
+    input_frames: dict[str, pd.DataFrame],
+    submit_dir: Path,
+    frames: int = PREDICT_FRAMES,
+) -> ValidationResult:
     issues: list[str] = []
-    input_files = tracking_files(input_dir)
     submit_files = tracking_files(submit_dir)
 
-    input_names = {path.name for path in input_files}
+    input_names = set(input_frames)
     submit_names = {path.name for path in submit_files}
 
     missing = sorted(input_names - submit_names)
@@ -91,12 +105,11 @@ def validate_submission(
 
     required_columns = evaluated_columns()
 
-    for input_path in input_files:
-        submit_path = submit_dir / input_path.name
+    for filename, input_df in input_frames.items():
+        submit_path = submit_dir / filename
         if not submit_path.exists():
             continue
 
-        input_df = pd.read_csv(input_path, index_col="#")
         submit_df = pd.read_csv(submit_path, index_col="#")
 
         missing_columns = [col for col in required_columns if col not in submit_df.columns]
@@ -170,17 +183,23 @@ def evaluate_submission(
     gt_dir: Path,
     submit_dir: Path,
 ) -> EvaluationResult:
+    return evaluate_submission_frames(read_tracking_frames(gt_dir), submit_dir)
+
+
+def evaluate_submission_frames(
+    gt_frames: dict[str, pd.DataFrame],
+    submit_dir: Path,
+) -> EvaluationResult:
     scores: list[SceneScore] = []
     submit_paths = {path.name: path for path in tracking_files(submit_dir)}
 
-    for gt_path in tracking_files(gt_dir):
-        submit_path = submit_paths.get(gt_path.name)
+    for filename, gt_df in gt_frames.items():
+        submit_path = submit_paths.get(filename)
         if submit_path is None:
             continue
 
         submit_df = pd.read_csv(submit_path, index_col="#")
-        gt_df = pd.read_csv(gt_path, index_col="#")
-        scores.append(compute_scene_score(gt_path.name, submit_df, gt_df))
+        scores.append(compute_scene_score(filename, submit_df, gt_df))
 
     return EvaluationResult(scores=scores)
 

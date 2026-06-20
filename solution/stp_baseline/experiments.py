@@ -6,8 +6,12 @@ from tempfile import TemporaryDirectory
 
 from .config import ATTACKING_CONFIG, BASELINE_CONFIG, CONSERVATIVE_CONFIG, PredictionConfig
 from .constants import PREDICT_FRAMES
-from .evaluation import EvaluationResult, validate_submission
-from .evaluation import evaluate_submission as evaluate_submission_dir
+from .evaluation import (
+    EvaluationResult,
+    evaluate_submission_frames,
+    read_tracking_frames,
+    validate_submission_frames,
+)
 from .submission import generate_submission
 
 
@@ -84,15 +88,17 @@ def rank_configs(
     frames: int = PREDICT_FRAMES,
 ) -> list[tuple[PredictionConfig, EvaluationResult]]:
     results: list[tuple[PredictionConfig, EvaluationResult]] = []
+    input_frames = read_tracking_frames(input_dir)
+    gt_frames = read_tracking_frames(gt_dir)
 
     for config in configs:
         with TemporaryDirectory() as temp_dir:
             submit_dir = Path(temp_dir) / "submission"
             generate_submission(input_dir, submit_dir, frames, config, verbose=False)
-            validation = validate_submission(input_dir, submit_dir, frames)
+            validation = validate_submission_frames(input_frames, submit_dir, frames)
             if not validation.ok:
                 continue
-            evaluation = evaluate_submission_dir(gt_dir, submit_dir)
+            evaluation = evaluate_submission_frames(gt_frames, submit_dir)
             if evaluation.overall_average_error is None:
                 continue
             results.append((config, evaluation))

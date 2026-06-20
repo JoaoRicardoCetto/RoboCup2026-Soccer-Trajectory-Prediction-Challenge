@@ -43,6 +43,9 @@ Run curated heuristic experiments on the bundled example split:
 python solution/run_experiments.py --input example/test-data --gt example/ground-truth --output .agent/heuristic-experiments.md
 ```
 
+The experiment runner caches input and ground-truth dataframes during each run
+so larger parameter sweeps avoid repeated parsing of the same CSV files.
+
 ## Approach
 
 The current implementation is intentionally simple:
