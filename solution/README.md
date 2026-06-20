@@ -102,7 +102,7 @@ Current recommended challenge submission after training on the extracted
 CYRUS/HELIOS scenes:
 
 ```bash
-python solution/generate_combined_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --primary-model .agent/neural-residual-ball-motion-k10-b075-p078.npz --override-model .agent/ball-residual-stage2-ball-motion-k10-h032.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/generate_neural_ensemble_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --models .agent/neural-residual-ball-motion-k10-b075-p078.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260621.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260622.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 ```
 
 Train the current residual neural model:
@@ -135,6 +135,12 @@ Generate validation predictions with the combined residual models:
 python solution/generate_combined_neural_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/combined-ball-stage2-h032-a028 --primary-model .agent/neural-residual-ball-motion-k10-b075-p078.npz --override-model .agent/ball-residual-stage2-ball-motion-k10-h032.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 ```
 
+Generate validation predictions with the current residual ensemble:
+
+```bash
+python solution/generate_neural_ensemble_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/ensemble-ball-motion-seeds20-21-22 --models .agent/neural-residual-ball-motion-k10-b075-p078.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260621.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260622.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+```
+
 Catalog official RoboCup2D data archives before downloading large files:
 
 ```bash
@@ -164,6 +170,8 @@ The current implementation is intentionally simple:
   learned correction only after validating the residual blend strength.
 - Optionally apply a second-stage ball-only residual model on top of the primary
   residual model.
+- Average multiple residual MLP seeds when validation confirms that the ensemble
+  improves across deterministic splits.
 - Catalog official RoboCup2D data archives so larger template libraries can be
   selected deliberately before downloading multi-GB files.
 
