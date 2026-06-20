@@ -14,6 +14,10 @@ remaining columns with coherent continuation values.
 python solution/generate_submission.py --input test-data --output submission
 ```
 
+The default profile is `example_tuned`, which is the best profile found so far
+on the bundled example split. Use `--profile baseline` to reproduce the initial
+heuristic.
+
 ## Validate The Submission
 
 ```bash
@@ -33,6 +37,12 @@ python solution/generate_submission.py --input example/test-data --output exampl
 python solution/report_results.py --input example/test-data --submit example/baseline-generated --gt example/ground-truth
 ```
 
+Run curated heuristic experiments on the bundled example split:
+
+```bash
+python solution/run_experiments.py --input example/test-data --gt example/ground-truth --output .agent/heuristic-experiments.md
+```
+
 ## Approach
 
 The current implementation is intentionally simple:
@@ -44,5 +54,6 @@ The current implementation is intentionally simple:
   a `goal_l` event.
 - Use the latest `.event.csv` action to identify the likely left-side attacking
   focus player and gently move that player toward the goal action.
+- Allow named heuristic profiles and curated parameter experiments.
 
 This is a starting point for model work, not a final competitive solution.

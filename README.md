@@ -11,6 +11,10 @@ Generate a first baseline submission:
 python solution/generate_submission.py --input test-data --output submission
 ```
 
+The default profile is `example_tuned`, the best local heuristic profile found
+so far on the bundled example split. Use `--profile baseline` to reproduce the
+first implementation.
+
 Validate the generated files:
 
 ```bash
