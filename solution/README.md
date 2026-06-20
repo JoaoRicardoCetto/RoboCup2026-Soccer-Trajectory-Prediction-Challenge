@@ -102,7 +102,7 @@ Current recommended challenge submission after training on the extracted
 CYRUS/HELIOS scenes:
 
 ```bash
-python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --model .agent/neural-residual-k15-b075-p080.npz --template-weight 0.80 --template-count 15 --ball-template-weight 0.75 --player-template-weight 0.80
+python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --model .agent/neural-residual-ball-motion-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 ```
 
 Train the current residual neural model:
@@ -111,10 +111,16 @@ Train the current residual neural model:
 python solution/train_neural_residual.py --train-input .agent/cyrus-helios-split/train/input --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/neural-residual-k15-b075-p080.npz --report .agent/neural-residual-k15-b075-p080-report.md --template-count 15 --template-weight 0.80 --ball-template-weight 0.75 --player-template-weight 0.80 --hidden-size 192 --epochs 300 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001 --history-frames 6
 ```
 
+Train the current motion-aware residual neural model:
+
+```bash
+python solution/train_neural_residual.py --train-input .agent/cyrus-helios-split/train/input --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/neural-residual-ball-motion-k10-b075-p078.npz --report .agent/neural-residual-ball-motion-k10-b075-p078-report.md --template-feature-mode ball_motion --template-count 10 --template-weight 0.78 --ball-template-weight 0.75 --player-template-weight 0.78 --hidden-size 192 --epochs 300 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001 --history-frames 6
+```
+
 Generate validation predictions with the residual neural model:
 
 ```bash
-python solution/generate_neural_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/neural-residual-k15-b075-p080-a095 --model .agent/neural-residual-k15-b075-p080.npz --template-weight 0.80 --template-count 15 --ball-template-weight 0.75 --player-template-weight 0.80
+python solution/generate_neural_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/neural-residual-ball-motion-k10-b075-p078-a090 --model .agent/neural-residual-ball-motion-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 ```
 
 Catalog official RoboCup2D data archives before downloading large files:
@@ -140,6 +146,8 @@ The current implementation is intentionally simple:
   support positions.
 - Blend the heuristic trajectory with the top-k nearest trained templates,
   using separately tunable weights for ball and player columns.
+- Retrieve templates with an optional conservative ball-motion feature mode that
+  adds recent ball velocity and direction to the original position context.
 - Train a NumPy residual MLP on top of the template prediction and apply the
   learned correction only after validating the residual blend strength.
 - Catalog official RoboCup2D data archives so larger template libraries can be
