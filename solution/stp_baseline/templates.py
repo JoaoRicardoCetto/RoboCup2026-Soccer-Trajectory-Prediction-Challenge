@@ -111,12 +111,23 @@ def scene_feature(df: pd.DataFrame, feature_mode: str = "position") -> np.ndarra
     return np.array(values, dtype=float)
 
 
+def build_scene_feature_cache(
+    frames_by_name: dict[str, pd.DataFrame],
+    feature_mode: str,
+) -> dict[str, np.ndarray]:
+    return {
+        name: scene_feature(frame, feature_mode)
+        for name, frame in frames_by_name.items()
+    }
+
+
 def choose_template_names(
     target_name: str,
     input_frames: dict[str, pd.DataFrame],
     leave_one_out: bool,
     template_count: int = 1,
     feature_mode: str = "position",
+    feature_cache: dict[str, np.ndarray] | None = None,
 ) -> list[str]:
     if template_count <= 0:
         raise ValueError("template_count must be positive.")
@@ -127,12 +138,13 @@ def choose_template_names(
     if not candidates:
         return []
 
-    target_feature = scene_feature(input_frames[target_name], feature_mode)
+    if feature_cache is None:
+        feature_cache = build_scene_feature_cache(input_frames, feature_mode)
+
+    target_feature = feature_cache[target_name]
     ranked = sorted(
         candidates,
-        key=lambda name: float(
-            np.linalg.norm(target_feature - scene_feature(input_frames[name], feature_mode))
-        ),
+        key=lambda name: float(np.linalg.norm(target_feature - feature_cache[name])),
     )
     return ranked[:template_count]
 
@@ -144,6 +156,8 @@ def choose_template_names_from_library(
     exclude_matching_name: bool = True,
     template_count: int = 1,
     feature_mode: str = "position",
+    target_feature: np.ndarray | None = None,
+    template_feature_cache: dict[str, np.ndarray] | None = None,
 ) -> list[str]:
     if template_count <= 0:
         raise ValueError("template_count must be positive.")
@@ -154,13 +168,15 @@ def choose_template_names_from_library(
     if not candidates:
         return []
 
-    target_feature = scene_feature(target_df, feature_mode)
+    if target_feature is None:
+        target_feature = scene_feature(target_df, feature_mode)
+    if template_feature_cache is None:
+        template_feature_cache = build_scene_feature_cache(template_input_frames, feature_mode)
+
     ranked = sorted(
         candidates,
         key=lambda name: float(
-            np.linalg.norm(
-                target_feature - scene_feature(template_input_frames[name], feature_mode)
-            )
+            np.linalg.norm(target_feature - template_feature_cache[name])
         ),
     )
     return ranked[:template_count]
@@ -254,6 +270,8 @@ def generate_template_blend_submission(
     input_frames = read_tracking_frames(input_dir)
     template_input_frames = read_tracking_frames(template_input_dir)
     template_gt_frames = read_tracking_frames(template_gt_dir)
+    input_feature_cache = build_scene_feature_cache(input_frames, template_feature_mode)
+    template_feature_cache = build_scene_feature_cache(template_input_frames, template_feature_mode)
 
     with TemporaryDirectory() as temp_dir:
         heuristic_dir = Path(temp_dir) / "heuristic"
@@ -269,6 +287,8 @@ def generate_template_blend_submission(
                 exclude_matching_name=leave_one_out,
                 template_count=template_count,
                 feature_mode=template_feature_mode,
+                target_feature=input_feature_cache[target_name],
+                template_feature_cache=template_feature_cache,
             )
             template_df = build_template_prediction_from_library(
                 target_input=input_frames[target_name],
@@ -302,6 +322,7 @@ def evaluate_template_blend(
 ) -> list[tuple[float, EvaluationResult]]:
     input_frames = read_tracking_frames(input_dir)
     gt_frames = read_tracking_frames(gt_dir)
+    feature_cache = build_scene_feature_cache(input_frames, template_feature_mode)
     results: list[tuple[float, EvaluationResult]] = []
 
     with TemporaryDirectory() as temp_dir:
@@ -317,6 +338,7 @@ def evaluate_template_blend(
                 leave_one_out,
                 template_count=template_count,
                 feature_mode=template_feature_mode,
+                feature_cache=feature_cache,
             )
             template_frames[target_name] = build_template_prediction(
                 target_name=target_name,
@@ -360,6 +382,8 @@ def evaluate_template_blend_from_library(
     gt_frames = read_tracking_frames(gt_dir)
     template_input_frames = read_tracking_frames(template_input_dir)
     template_gt_frames = read_tracking_frames(template_gt_dir)
+    input_feature_cache = build_scene_feature_cache(input_frames, template_feature_mode)
+    template_feature_cache = build_scene_feature_cache(template_input_frames, template_feature_mode)
     results: list[tuple[float, EvaluationResult]] = []
 
     with TemporaryDirectory() as temp_dir:
@@ -376,6 +400,8 @@ def evaluate_template_blend_from_library(
                 exclude_matching_name=True,
                 template_count=template_count,
                 feature_mode=template_feature_mode,
+                target_feature=input_feature_cache[target_name],
+                template_feature_cache=template_feature_cache,
             )
             template_frames[target_name] = build_template_prediction_from_library(
                 target_input=input_frames[target_name],
@@ -419,6 +445,8 @@ def evaluate_template_blend_pairs_from_library(
     gt_frames = read_tracking_frames(gt_dir)
     template_input_frames = read_tracking_frames(template_input_dir)
     template_gt_frames = read_tracking_frames(template_gt_dir)
+    input_feature_cache = build_scene_feature_cache(input_frames, template_feature_mode)
+    template_feature_cache = build_scene_feature_cache(template_input_frames, template_feature_mode)
     results: list[tuple[tuple[float, float], EvaluationResult]] = []
 
     with TemporaryDirectory() as temp_dir:
@@ -435,6 +463,8 @@ def evaluate_template_blend_pairs_from_library(
                 exclude_matching_name=True,
                 template_count=template_count,
                 feature_mode=template_feature_mode,
+                target_feature=input_feature_cache[target_name],
+                template_feature_cache=template_feature_cache,
             )
             template_frames[target_name] = build_template_prediction_from_library(
                 target_input=input_frames[target_name],
