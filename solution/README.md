@@ -53,6 +53,12 @@ Extract validation scenes directly from a downloaded CSV archive:
 python solution/create_validation_split.py --archive path/to/cyrus2024-helios2024_csv.zip --output .agent/cyrus-helios-validation --report .agent/cyrus-helios-validation.md --max-files 5
 ```
 
+Extract compact scenes from a large extracted dataset directory:
+
+```bash
+python solution/create_validation_split.py --source dataset --recursive --compact-input --max-files 200 --output .agent/cyrus-helios-scenes --report .agent/cyrus-helios-scenes.md
+```
+
 Run curated heuristic experiments on the bundled example split:
 
 ```bash

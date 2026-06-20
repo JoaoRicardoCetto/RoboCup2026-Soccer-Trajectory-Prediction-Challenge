@@ -39,7 +39,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--max-files",
         type=int,
-        help="Optional maximum number of tracking files to read from a zip archive.",
+        help="Optional maximum number of tracking files to read.",
+    )
+    parser.add_argument(
+        "--recursive",
+        action="store_true",
+        help="Recursively search for tracking files when --source is a directory.",
+    )
+    parser.add_argument(
+        "--compact-input",
+        action="store_true",
+        help="Write only the recent history window before the prediction target.",
     )
     return parser.parse_args()
 
@@ -47,7 +57,13 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     if args.source is not None:
-        scenes = extract_validation_split(args.source, args.output)
+        scenes = extract_validation_split(
+            args.source,
+            args.output,
+            recursive=args.recursive,
+            max_files=args.max_files,
+            keep_full_history=not args.compact_input,
+        )
         source = args.source
     else:
         if args.archive is None:
@@ -56,6 +72,7 @@ def main() -> None:
             args.archive,
             args.output,
             max_files=args.max_files,
+            keep_full_history=not args.compact_input,
         )
         source = args.archive
 

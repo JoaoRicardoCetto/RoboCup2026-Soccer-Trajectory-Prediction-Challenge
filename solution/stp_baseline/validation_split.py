@@ -69,6 +69,7 @@ def extract_scenes_from_frames(
     gt_dir: Path,
     history_frames: int,
     predict_frames: int,
+    keep_full_history: bool = True,
 ) -> list[ExtractedScene]:
     scenes: list[ExtractedScene] = []
 
@@ -80,7 +81,12 @@ def extract_scenes_from_frames(
         target_start_position = input_last_position + 1
         target_end_position = goal_position + 1
 
-        input_df = df.iloc[: input_last_position + 1].copy()
+        if keep_full_history:
+            input_start_position = 0
+        else:
+            input_start_position = max(0, input_last_position - history_frames + 1)
+
+        input_df = df.iloc[input_start_position : input_last_position + 1].copy()
         target_df = df.iloc[target_start_position:target_end_position].copy()
         if len(target_df) != predict_frames:
             continue
@@ -116,6 +122,7 @@ def extract_scenes_from_file(
     gt_dir: Path,
     history_frames: int,
     predict_frames: int,
+    keep_full_history: bool = True,
 ) -> list[ExtractedScene]:
     df = pd.read_csv(tracking_path)
     event_path = tracking_path.with_name(
@@ -130,6 +137,7 @@ def extract_scenes_from_file(
         gt_dir=gt_dir,
         history_frames=history_frames,
         predict_frames=predict_frames,
+        keep_full_history=keep_full_history,
     )
 
 
@@ -138,6 +146,9 @@ def extract_validation_split(
     output_dir: Path,
     history_frames: int = 50,
     predict_frames: int = PREDICT_FRAMES,
+    recursive: bool = False,
+    max_files: int | None = None,
+    keep_full_history: bool = True,
 ) -> list[ExtractedScene]:
     input_dir = output_dir / "input"
     gt_dir = output_dir / "ground-truth"
@@ -145,7 +156,15 @@ def extract_validation_split(
     gt_dir.mkdir(parents=True, exist_ok=True)
 
     scenes: list[ExtractedScene] = []
-    for tracking_path in sorted(source_dir.glob("*.tracking.csv")):
+    tracking_paths = sorted(
+        source_dir.rglob("*.tracking.csv")
+        if recursive
+        else source_dir.glob("*.tracking.csv")
+    )
+    if max_files is not None:
+        tracking_paths = tracking_paths[:max_files]
+
+    for tracking_path in tracking_paths:
         scenes.extend(
             extract_scenes_from_file(
                 tracking_path=tracking_path,
@@ -153,6 +172,7 @@ def extract_validation_split(
                 gt_dir=gt_dir,
                 history_frames=history_frames,
                 predict_frames=predict_frames,
+                keep_full_history=keep_full_history,
             )
         )
 
@@ -173,6 +193,7 @@ def extract_validation_split_from_zip(
     history_frames: int = 50,
     predict_frames: int = PREDICT_FRAMES,
     max_files: int | None = None,
+    keep_full_history: bool = True,
 ) -> list[ExtractedScene]:
     input_dir = output_dir / "input"
     gt_dir = output_dir / "ground-truth"
@@ -227,6 +248,7 @@ def extract_validation_split_from_zip(
                     gt_dir=gt_dir,
                     history_frames=history_frames,
                     predict_frames=predict_frames,
+                    keep_full_history=keep_full_history,
                 )
             )
             processed_files += 1
