@@ -96,7 +96,7 @@ Current recommended challenge submission after training on the extracted
 CYRUS/HELIOS scenes:
 
 ```bash
-python solution/generate_template_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --template-weight 0.50
+python solution/generate_template_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --template-weight 0.50 --template-count 1
 ```
 
 Catalog official RoboCup2D data archives before downloading large files:

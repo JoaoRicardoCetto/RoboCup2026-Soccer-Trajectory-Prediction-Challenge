@@ -52,6 +52,12 @@ def parse_args() -> argparse.Namespace:
         help="Template weights to evaluate.",
     )
     parser.add_argument(
+        "--template-count",
+        type=int,
+        default=1,
+        help="Number of nearest templates to average.",
+    )
+    parser.add_argument(
         "--output",
         type=Path,
         help="Optional markdown report path.",
@@ -68,6 +74,7 @@ def main() -> None:
         template_gt_dir=args.template_gt,
         config=get_profile(args.profile),
         template_weights=args.weights,
+        template_count=args.template_count,
     )
     report = build_template_library_report(
         input_dir=args.input,
@@ -75,6 +82,7 @@ def main() -> None:
         template_input_dir=args.template_input,
         template_gt_dir=args.template_gt,
         results=results,
+        template_count=args.template_count,
     )
     print(report)
 

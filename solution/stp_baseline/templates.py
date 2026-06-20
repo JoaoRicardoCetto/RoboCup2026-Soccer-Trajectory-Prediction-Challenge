@@ -37,7 +37,11 @@ def choose_template_names(
     target_name: str,
     input_frames: dict[str, pd.DataFrame],
     leave_one_out: bool,
+    template_count: int = 1,
 ) -> list[str]:
+    if template_count <= 0:
+        raise ValueError("template_count must be positive.")
+
     candidates = sorted(input_frames)
     if leave_one_out:
         candidates = [name for name in candidates if name != target_name]
@@ -45,11 +49,11 @@ def choose_template_names(
         return []
 
     target_feature = scene_feature(input_frames[target_name])
-    nearest = min(
+    ranked = sorted(
         candidates,
         key=lambda name: float(np.linalg.norm(target_feature - scene_feature(input_frames[name]))),
     )
-    return [nearest]
+    return ranked[:template_count]
 
 
 def choose_template_names_from_library(
@@ -57,7 +61,11 @@ def choose_template_names_from_library(
     target_df: pd.DataFrame,
     template_input_frames: dict[str, pd.DataFrame],
     exclude_matching_name: bool = True,
+    template_count: int = 1,
 ) -> list[str]:
+    if template_count <= 0:
+        raise ValueError("template_count must be positive.")
+
     candidates = sorted(template_input_frames)
     if exclude_matching_name:
         candidates = [name for name in candidates if name != target_name]
@@ -65,13 +73,13 @@ def choose_template_names_from_library(
         return []
 
     target_feature = scene_feature(target_df)
-    nearest = min(
+    ranked = sorted(
         candidates,
         key=lambda name: float(
             np.linalg.norm(target_feature - scene_feature(template_input_frames[name]))
         ),
     )
-    return [nearest]
+    return ranked[:template_count]
 
 
 def build_template_prediction_from_library(
@@ -144,6 +152,7 @@ def generate_template_blend_submission(
     output_dir: Path,
     config: PredictionConfig,
     template_weight: float,
+    template_count: int = 1,
     leave_one_out: bool = True,
     frames: int = PREDICT_FRAMES,
     verbose: bool = True,
@@ -164,6 +173,7 @@ def generate_template_blend_submission(
                 target_df=input_frames[target_name],
                 template_input_frames=template_input_frames,
                 exclude_matching_name=leave_one_out,
+                template_count=template_count,
             )
             template_df = build_template_prediction_from_library(
                 target_input=input_frames[target_name],
@@ -184,6 +194,7 @@ def evaluate_template_blend(
     gt_dir: Path,
     config: PredictionConfig,
     template_weights: list[float],
+    template_count: int = 1,
     leave_one_out: bool = True,
     frames: int = PREDICT_FRAMES,
 ) -> list[tuple[float, EvaluationResult]]:
@@ -198,7 +209,12 @@ def evaluate_template_blend(
 
         template_frames: dict[str, pd.DataFrame] = {}
         for target_name, heuristic_df in heuristic_frames.items():
-            template_names = choose_template_names(target_name, input_frames, leave_one_out)
+            template_names = choose_template_names(
+                target_name,
+                input_frames,
+                leave_one_out,
+                template_count=template_count,
+            )
             template_frames[target_name] = build_template_prediction(
                 target_name=target_name,
                 template_names=template_names,
@@ -233,6 +249,7 @@ def evaluate_template_blend_from_library(
     template_gt_dir: Path,
     config: PredictionConfig,
     template_weights: list[float],
+    template_count: int = 1,
     frames: int = PREDICT_FRAMES,
 ) -> list[tuple[float, EvaluationResult]]:
     input_frames = read_tracking_frames(input_dir)
@@ -253,6 +270,7 @@ def evaluate_template_blend_from_library(
                 target_df=input_frames[target_name],
                 template_input_frames=template_input_frames,
                 exclude_matching_name=True,
+                template_count=template_count,
             )
             template_frames[target_name] = build_template_prediction_from_library(
                 target_input=input_frames[target_name],
@@ -286,6 +304,7 @@ def build_template_report(
     gt_dir: Path,
     results: list[tuple[float, EvaluationResult]],
     leave_one_out: bool,
+    template_count: int = 1,
 ) -> str:
     lines = [
         "# Template Blend Experiment Report",
@@ -293,6 +312,7 @@ def build_template_report(
         f"- Input directory: `{input_dir}`",
         f"- Ground-truth directory: `{gt_dir}`",
         f"- Leave one out: {'yes' if leave_one_out else 'no'}",
+        f"- Template count: {template_count}",
         f"- Evaluated template weights: {len(results)}",
         "",
     ]
@@ -337,6 +357,7 @@ def build_template_library_report(
     template_input_dir: Path,
     template_gt_dir: Path,
     results: list[tuple[float, EvaluationResult]],
+    template_count: int = 1,
 ) -> str:
     lines = [
         "# Template Library Experiment Report",
@@ -345,6 +366,7 @@ def build_template_library_report(
         f"- Ground-truth directory: `{gt_dir}`",
         f"- Template input directory: `{template_input_dir}`",
         f"- Template ground-truth directory: `{template_gt_dir}`",
+        f"- Template count: {template_count}",
         f"- Evaluated template weights: {len(results)}",
         "",
     ]

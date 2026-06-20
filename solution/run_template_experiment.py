@@ -29,6 +29,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Allow a scene to use itself as a template. This is only useful for debugging overfit.",
     )
+    parser.add_argument(
+        "--template-count",
+        type=int,
+        default=1,
+        help="Number of nearest templates to average.",
+    )
     parser.add_argument("--output", type=Path, help="Optional markdown report path.")
     return parser.parse_args()
 
@@ -44,9 +50,16 @@ def main() -> None:
         gt_dir=args.gt,
         config=get_profile(args.profile),
         template_weights=parse_weights(args.weights),
+        template_count=args.template_count,
         leave_one_out=not args.use_self,
     )
-    report = build_template_report(args.input, args.gt, results, leave_one_out=not args.use_self)
+    report = build_template_report(
+        args.input,
+        args.gt,
+        results,
+        leave_one_out=not args.use_self,
+        template_count=args.template_count,
+    )
     print(report)
 
     if args.output:

@@ -38,6 +38,12 @@ def parse_args() -> argparse.Namespace:
         help="Blend weight for nearest-template displacement prediction.",
     )
     parser.add_argument(
+        "--template-count",
+        type=int,
+        default=1,
+        help="Number of nearest templates to average.",
+    )
+    parser.add_argument(
         "--allow-self-template",
         action="store_true",
         help="Allow a target file to use a same-named template. Use only for debugging.",
@@ -54,6 +60,7 @@ def main() -> None:
         output_dir=args.output,
         config=get_profile(args.profile),
         template_weight=args.template_weight,
+        template_count=args.template_count,
         leave_one_out=not args.allow_self_template,
     )
 
