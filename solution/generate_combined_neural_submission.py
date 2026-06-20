@@ -54,6 +54,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--primary-alpha", type=float, help="Override primary model alpha.")
     parser.add_argument("--override-alpha", type=float, help="Override override-model alpha.")
     parser.add_argument(
+        "--override-base",
+        choices=("template", "primary"),
+        default="primary",
+        help="Base predictions used by the override model.",
+    )
+    parser.add_argument(
         "--allow-self-template",
         action="store_true",
         help="Allow a target file to use a same-named template. Use only for debugging.",
@@ -114,9 +120,15 @@ def main() -> None:
             model_path=args.primary_model,
             alpha_override=args.primary_alpha,
         )
+
+        override_base_dir = base_dir
+        if args.override_base == "primary":
+            override_base_dir = Path(temp_dir) / "primary"
+            write_prediction_frames(primary_frames, override_base_dir)
+
         override_frames, override_columns = apply_model(
             input_dir=args.input,
-            base_dir=base_dir,
+            base_dir=override_base_dir,
             model_path=args.override_model,
             alpha_override=args.override_alpha,
         )
@@ -130,4 +142,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
