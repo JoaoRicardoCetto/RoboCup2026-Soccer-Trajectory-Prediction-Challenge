@@ -59,6 +59,12 @@ Extract compact scenes from a large extracted dataset directory:
 python solution/create_validation_split.py --source dataset --recursive --compact-input --max-files 200 --output .agent/cyrus-helios-scenes --report .agent/cyrus-helios-scenes.md
 ```
 
+Split extracted scenes into train and validation sets:
+
+```bash
+python solution/split_scene_dataset.py --source .agent/cyrus-helios-scenes --output .agent/cyrus-helios-split --report .agent/cyrus-helios-split.md
+```
+
 Run curated heuristic experiments on the bundled example split:
 
 ```bash
