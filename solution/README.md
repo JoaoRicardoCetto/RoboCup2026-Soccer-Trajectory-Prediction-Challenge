@@ -14,9 +14,13 @@ remaining columns with coherent continuation values.
 python solution/generate_submission.py --input test-data --output submission
 ```
 
-The default profile is `example_tuned`, which is the best profile found so far
-on the bundled example split. Use `--profile baseline` to reproduce the initial
-heuristic.
+The default profile is `local_validation_tuned`, which is the best profile found
+so far on the extracted local validation scenes. Use `--profile baseline` to
+reproduce the initial heuristic.
+
+The `example_tuned` profile is kept for reference because it performs well on
+the single bundled example scene, but it is not the default because it performs
+worse on the extracted 4-scene local validation split.
 
 ## Validate The Submission
 
@@ -35,6 +39,12 @@ Evaluate the bundled example split:
 ```bash
 python solution/generate_submission.py --input example/test-data --output example/baseline-generated
 python solution/report_results.py --input example/test-data --submit example/baseline-generated --gt example/ground-truth
+```
+
+Extract local validation scenes from full tracking data:
+
+```bash
+python solution/create_validation_split.py --source example/ground-truth --output .agent/local-validation --report .agent/local-validation-split.md
 ```
 
 Run curated heuristic experiments on the bundled example split:

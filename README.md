@@ -11,9 +11,9 @@ Generate a first baseline submission:
 python solution/generate_submission.py --input test-data --output submission
 ```
 
-The default profile is `example_tuned`, the best local heuristic profile found
-so far on the bundled example split. Use `--profile baseline` to reproduce the
-first implementation.
+The default profile is `local_validation_tuned`, the best profile found so far
+on the extracted local validation scenes. Use `--profile baseline` to reproduce
+the first implementation.
 
 When ground truth is available, the report command also includes per-object
 errors to guide the next tuning step.

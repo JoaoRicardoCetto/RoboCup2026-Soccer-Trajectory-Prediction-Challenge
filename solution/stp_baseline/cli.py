@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--profile",
         choices=profile_names(),
-        default="example_tuned",
+        default="local_validation_tuned",
         help="Prediction parameter profile.",
     )
     return parser.parse_args()

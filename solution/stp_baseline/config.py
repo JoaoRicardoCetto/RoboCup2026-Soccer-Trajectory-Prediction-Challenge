@@ -69,6 +69,19 @@ EXAMPLE_TUNED_CONFIG = replace(
     support_y_target_weight=0.50,
 )
 
+LOCAL_VALIDATION_TUNED_CONFIG = replace(
+    BASELINE_CONFIG,
+    name="local_validation_tuned",
+    velocity_window=5,
+    player_velocity_weight=0.35,
+    ball_decay=0.90,
+    player_decay=0.96,
+    ball_target_weight=0.75,
+    ball_target_y_scale=0.0,
+    focus_weight=0.20,
+    support_weight=0.0,
+)
+
 PROFILES = {
     config.name: config
     for config in [
@@ -76,6 +89,7 @@ PROFILES = {
         CONSERVATIVE_CONFIG,
         ATTACKING_CONFIG,
         EXAMPLE_TUNED_CONFIG,
+        LOCAL_VALIDATION_TUNED_CONFIG,
     ]
 }
 
