@@ -92,6 +92,13 @@ Generate a template-blended submission from a template library:
 python solution/generate_template_submission.py --input .agent/local-validation/input --template-input .agent/local-validation/input --template-gt .agent/local-validation/ground-truth --output .agent/local-validation/template-submission --template-weight 0.25
 ```
 
+Current recommended challenge submission after training on the extracted
+CYRUS/HELIOS scenes:
+
+```bash
+python solution/generate_template_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --template-weight 0.50
+```
+
 Catalog official RoboCup2D data archives before downloading large files:
 
 ```bash
