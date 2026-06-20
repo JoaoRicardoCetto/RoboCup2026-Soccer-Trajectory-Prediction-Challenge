@@ -60,8 +60,9 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    model, history_frames, stored_alpha, _ = load_model(args.model)
+    model, history_frames, stored_alpha, metadata = load_model(args.model)
     alpha = stored_alpha if args.alpha is None else args.alpha
+    target_columns = metadata["target_columns"].split(",")
 
     with TemporaryDirectory() as temp_dir:
         base_dir = Path(temp_dir) / "base"
@@ -83,9 +84,15 @@ def main() -> None:
             base_dir=base_dir,
             gt_dir=None,
             history_frames=history_frames,
+            target_columns=target_columns,
         )
         predicted_residuals = model.predict(dataset.features)
-        output_frames = residuals_to_frames(dataset, predicted_residuals, alpha)
+        output_frames = residuals_to_frames(
+            dataset,
+            predicted_residuals,
+            alpha,
+            target_columns=target_columns,
+        )
         write_prediction_frames(output_frames, args.output)
 
 

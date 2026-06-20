@@ -5,6 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from stp_baseline.config import get_profile, profile_names
+from stp_baseline.schema import evaluated_columns
 from stp_baseline.neural_residual import (
     build_neural_report,
     build_residual_dataset,
@@ -53,6 +54,12 @@ def parse_args() -> argparse.Namespace:
         help="Feature set used to retrieve nearest templates.",
     )
     parser.add_argument("--history-frames", type=int, default=6)
+    parser.add_argument(
+        "--target-columns",
+        nargs="+",
+        default=evaluated_columns(),
+        help="Residual output columns to train, for example b_x b_y.",
+    )
     parser.add_argument("--hidden-size", type=int, default=192)
     parser.add_argument("--epochs", type=int, default=300)
     parser.add_argument("--batch-size", type=int, default=64)
@@ -112,12 +119,14 @@ def main() -> None:
             base_dir=train_base_dir,
             gt_dir=args.train_gt,
             history_frames=args.history_frames,
+            target_columns=args.target_columns,
         )
         validation_dataset = build_residual_dataset(
             input_dir=args.validation_input,
             base_dir=validation_base_dir,
             gt_dir=args.validation_gt,
             history_frames=args.history_frames,
+            target_columns=args.target_columns,
         )
 
         model, history = train_residual_mlp(
@@ -139,6 +148,7 @@ def main() -> None:
             predicted_validation_residuals,
             args.validation_gt,
             parse_alphas(args.alphas),
+            target_columns=args.target_columns,
         )
         best = evaluations[0]
         baseline = next(
@@ -156,8 +166,10 @@ def main() -> None:
                 "ball_template_weight": f"{args.ball_template_weight}",
                 "player_template_weight": f"{args.player_template_weight}",
                 "template_feature_mode": args.template_feature_mode,
+                "target_columns": ",".join(args.target_columns),
                 "validation_error": f"{best.evaluation.overall_average_error:.6f}",
             },
+            target_columns=args.target_columns,
         )
 
         report = build_neural_report(

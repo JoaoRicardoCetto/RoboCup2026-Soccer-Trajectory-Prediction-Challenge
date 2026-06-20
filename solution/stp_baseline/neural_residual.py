@@ -20,6 +20,7 @@ class ResidualDataset:
     features: np.ndarray
     residuals: np.ndarray | None
     base_frames: dict[str, pd.DataFrame]
+    target_columns: list[str]
 
 
 @dataclass(frozen=True)
@@ -35,9 +36,12 @@ class NeuralEvaluation:
     evaluation: EvaluationResult
 
 
-def coordinate_scales() -> np.ndarray:
+def coordinate_scales(columns: list[str] | None = None) -> np.ndarray:
+    if columns is None:
+        columns = evaluated_columns()
+
     scales = []
-    for column in evaluated_columns():
+    for column in columns:
         if column.endswith("_x"):
             scales.append(BALL_X_LIMIT if column.startswith("b_") else PLAYER_X_LIMIT)
         else:
@@ -45,8 +49,11 @@ def coordinate_scales() -> np.ndarray:
     return np.array(scales, dtype=np.float32)
 
 
-def future_scales(frames: int = PREDICT_FRAMES) -> np.ndarray:
-    return np.tile(coordinate_scales(), frames).astype(np.float32)
+def future_scales(
+    frames: int = PREDICT_FRAMES,
+    columns: list[str] | None = None,
+) -> np.ndarray:
+    return np.tile(coordinate_scales(columns), frames).astype(np.float32)
 
 
 def normalized_history(input_df: pd.DataFrame, history_frames: int) -> np.ndarray:
@@ -85,12 +92,14 @@ def build_feature_vector(
 def build_residual_vector(
     gt_df: pd.DataFrame,
     base_df: pd.DataFrame,
+    target_columns: list[str],
     frames: int = PREDICT_FRAMES,
 ) -> np.ndarray:
-    columns = evaluated_columns()
-    gt_values = gt_df[columns].head(frames).to_numpy(dtype=np.float32)
-    base_values = base_df[columns].head(frames).to_numpy(dtype=np.float32)
-    return ((gt_values - base_values) / coordinate_scales()).reshape(-1).astype(np.float32)
+    gt_values = gt_df[target_columns].head(frames).to_numpy(dtype=np.float32)
+    base_values = base_df[target_columns].head(frames).to_numpy(dtype=np.float32)
+    return (
+        (gt_values - base_values) / coordinate_scales(target_columns)
+    ).reshape(-1).astype(np.float32)
 
 
 def generate_base_predictions(
@@ -130,8 +139,12 @@ def build_residual_dataset(
     base_dir: Path,
     gt_dir: Path | None,
     history_frames: int,
+    target_columns: list[str] | None = None,
     frames: int = PREDICT_FRAMES,
 ) -> ResidualDataset:
+    if target_columns is None:
+        target_columns = evaluated_columns()
+
     input_frames = read_tracking_frames(input_dir)
     base_frames = read_tracking_frames(base_dir)
     gt_frames = read_tracking_frames(gt_dir) if gt_dir is not None else None
@@ -144,7 +157,14 @@ def build_residual_dataset(
             build_feature_vector(input_frames[name], base_frames[name], history_frames, frames)
         )
         if gt_frames is not None:
-            residuals.append(build_residual_vector(gt_frames[name], base_frames[name], frames))
+            residuals.append(
+                build_residual_vector(
+                    gt_frames[name],
+                    base_frames[name],
+                    target_columns=target_columns,
+                    frames=frames,
+                )
+            )
 
     residual_array = np.vstack(residuals).astype(np.float32) if residuals else None
     return ResidualDataset(
@@ -152,6 +172,7 @@ def build_residual_dataset(
         features=np.vstack(features).astype(np.float32),
         residuals=residual_array,
         base_frames=base_frames,
+        target_columns=target_columns,
     )
 
 
@@ -303,18 +324,24 @@ def residuals_to_frames(
     dataset: ResidualDataset,
     predicted_residuals: np.ndarray,
     alpha: float,
+    target_columns: list[str] | None = None,
     frames: int = PREDICT_FRAMES,
 ) -> dict[str, pd.DataFrame]:
-    columns = evaluated_columns()
-    scales = future_scales(frames)
+    if target_columns is None:
+        target_columns = dataset.target_columns
+
+    scales = future_scales(frames, target_columns)
     outputs: dict[str, pd.DataFrame] = {}
 
     for row_idx, name in enumerate(dataset.names):
         base_df = dataset.base_frames[name].copy()
-        correction = (predicted_residuals[row_idx] * scales * alpha).reshape(frames, len(columns))
-        values = base_df[columns].head(frames).to_numpy(dtype=np.float32) + correction
+        correction = (predicted_residuals[row_idx] * scales * alpha).reshape(
+            frames,
+            len(target_columns),
+        )
+        values = base_df[target_columns].head(frames).to_numpy(dtype=np.float32) + correction
 
-        for column_idx, column in enumerate(columns):
+        for column_idx, column in enumerate(target_columns):
             limit = BALL_X_LIMIT if column.startswith("b_") and column.endswith("_x") else None
             if column.startswith("b_") and column.endswith("_y"):
                 limit = BALL_Y_LIMIT
@@ -336,12 +363,19 @@ def evaluate_neural_predictions(
     predicted_residuals: np.ndarray,
     gt_dir: Path,
     alphas: list[float],
+    target_columns: list[str] | None = None,
     frames: int = PREDICT_FRAMES,
 ) -> list[NeuralEvaluation]:
     gt_frames = read_tracking_frames(gt_dir)
     results = []
     for alpha in alphas:
-        prediction_frames = residuals_to_frames(dataset, predicted_residuals, alpha, frames)
+        prediction_frames = residuals_to_frames(
+            dataset,
+            predicted_residuals,
+            alpha,
+            target_columns=target_columns,
+            frames=frames,
+        )
         scores = [
             compute_scene_score(name, prediction_frames[name], gt_frames[name])
             for name in dataset.names
@@ -367,13 +401,18 @@ def save_model(
     history_frames: int,
     alpha: float,
     metadata: dict[str, str],
+    target_columns: list[str] | None = None,
 ) -> None:
+    if target_columns is None:
+        target_columns = evaluated_columns()
+
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         path,
         **model.state_dict(),
         history_frames=np.array([history_frames], dtype=np.int32),
         alpha=np.array([alpha], dtype=np.float32),
+        target_columns=np.array(target_columns),
         metadata_keys=np.array(list(metadata.keys())),
         metadata_values=np.array(list(metadata.values())),
     )
@@ -393,6 +432,10 @@ def load_model(path: Path) -> tuple[ResidualMLP, int, float, dict[str, str]]:
         str(key): str(value)
         for key, value in zip(loaded["metadata_keys"], loaded["metadata_values"])
     }
+    if "target_columns" in loaded.files:
+        metadata["target_columns"] = ",".join(str(column) for column in loaded["target_columns"])
+    else:
+        metadata["target_columns"] = ",".join(evaluated_columns())
     return (
         ResidualMLP.from_state_dict(state),
         int(loaded["history_frames"][0]),
