@@ -68,6 +68,12 @@ Generate a template-blended submission from a template library:
 python solution/generate_template_submission.py --input .agent/local-validation/input --template-input .agent/local-validation/input --template-gt .agent/local-validation/ground-truth --output .agent/local-validation/template-submission --template-weight 0.25
 ```
 
+Catalog official RoboCup2D data archives before downloading large files:
+
+```bash
+python solution/catalog_robocup_data.py --team cyrus2024 --team helios2024 --kind csv --output .agent/robocup-data-catalog.md
+```
+
 ## Approach
 
 The current implementation is intentionally simple:
@@ -83,5 +89,7 @@ The current implementation is intentionally simple:
 - Report per-object errors when ground truth is available.
 - Move attacking-half left-side support players toward plausible goal-scene
   support positions.
+- Catalog official RoboCup2D data archives so larger template libraries can be
+  selected deliberately before downloading multi-GB files.
 
 This is a starting point for model work, not a final competitive solution.
