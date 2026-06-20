@@ -141,6 +141,24 @@ Generate validation predictions with the current residual ensemble:
 python solution/generate_neural_ensemble_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/ensemble-ball-motion-seeds20-21-22 --models .agent/neural-residual-ball-motion-k10-b075-p078.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260621.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260622.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 ```
 
+Optional PyTorch temporal residual experiment:
+
+```bash
+python -m pip install -r requirements-torch.txt
+python solution/train_torch_temporal_residual.py --train-input .agent/cyrus-helios-split/train/input --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/torch-temporal-ball-motion-k10.pt --report .agent/torch-temporal-ball-motion-k10-report.md --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78 --history-frames 8 --hidden-size 128 --dropout 0.10 --epochs 250 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001
+```
+
+Generate validation predictions with a trained PyTorch temporal residual model:
+
+```bash
+python solution/generate_torch_temporal_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/torch-temporal-ball-motion-k10 --model .agent/torch-temporal-ball-motion-k10.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+```
+
+This experiment is not the recommended submission yet. Promote it only if it
+beats the current primary residual ensemble on the original split (`2.4836`)
+and remains competitive on the offset2 split (`2.4366` for the tested 2-model
+ensemble).
+
 Catalog official RoboCup2D data archives before downloading large files:
 
 ```bash
@@ -172,6 +190,8 @@ The current implementation is intentionally simple:
   residual model.
 - Average multiple residual MLP seeds when validation confirms that the ensemble
   improves across deterministic splits.
+- Keep an optional PyTorch GRU residual experiment available for testing a
+  temporal model that predicts per-frame correction sequences.
 - Catalog official RoboCup2D data archives so larger template libraries can be
   selected deliberately before downloading multi-GB files.
 
