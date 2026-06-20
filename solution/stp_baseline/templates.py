@@ -12,7 +12,7 @@ from .evaluation import EvaluationResult, compute_scene_score, read_tracking_fra
 from .schema import evaluated_columns
 from .submission import generate_submission
 
-TEMPLATE_FEATURE_MODES = ("position", "motion")
+TEMPLATE_FEATURE_MODES = ("position", "ball_motion", "motion")
 ATTACK_CONTEXT_PLAYERS = ["l9", "l10", "l11", "l8", "l7"]
 
 
@@ -86,12 +86,16 @@ def scene_feature(df: pd.DataFrame, feature_mode: str = "position") -> np.ndarra
     values: list[float] = []
     append_position_feature(values, df, "b", weight=2.0 if feature_mode == "motion" else 1.0)
 
-    if feature_mode == "motion":
-        append_motion_feature(values, df, "b", weight=2.0)
+    if feature_mode in ("ball_motion", "motion"):
+        append_motion_feature(values, df, "b", weight=0.35 if feature_mode == "ball_motion" else 2.0)
         values.extend(
             [
-                (BALL_X_LIMIT - float(row["b_x"])) / (2.0 * BALL_X_LIMIT),
-                float(row["b_y"]) / BALL_Y_LIMIT,
+                (0.20 if feature_mode == "ball_motion" else 1.0)
+                * (BALL_X_LIMIT - float(row["b_x"]))
+                / (2.0 * BALL_X_LIMIT),
+                (0.20 if feature_mode == "ball_motion" else 1.0)
+                * float(row["b_y"])
+                / BALL_Y_LIMIT,
             ]
         )
 
