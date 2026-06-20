@@ -1,0 +1,11 @@
+PREDICT_FRAMES = 30
+
+LEFT_PLAYERS = [f"l{i}" for i in range(1, 12)]
+RIGHT_PLAYERS = [f"r{i}" for i in range(1, 12)]
+
+PLAYER_X_LIMIT = 52.5
+PLAYER_Y_LIMIT = 34.0
+BALL_X_LIMIT = 55.0
+BALL_Y_LIMIT = 34.0
+BALL_GOAL_X = 53.6
+
