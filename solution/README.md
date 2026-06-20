@@ -102,7 +102,19 @@ Current recommended challenge submission after training on the extracted
 CYRUS/HELIOS scenes:
 
 ```bash
-python solution/generate_template_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --template-weight 0.80 --template-count 15 --ball-template-weight 0.75 --player-template-weight 0.80
+python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --model .agent/neural-residual-k15-b075-p080.npz --template-weight 0.80 --template-count 15 --ball-template-weight 0.75 --player-template-weight 0.80
+```
+
+Train the current residual neural model:
+
+```bash
+python solution/train_neural_residual.py --train-input .agent/cyrus-helios-split/train/input --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/neural-residual-k15-b075-p080.npz --report .agent/neural-residual-k15-b075-p080-report.md --template-count 15 --template-weight 0.80 --ball-template-weight 0.75 --player-template-weight 0.80 --hidden-size 192 --epochs 300 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001 --history-frames 6
+```
+
+Generate validation predictions with the residual neural model:
+
+```bash
+python solution/generate_neural_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/neural-residual-k15-b075-p080-a095 --model .agent/neural-residual-k15-b075-p080.npz --template-weight 0.80 --template-count 15 --ball-template-weight 0.75 --player-template-weight 0.80
 ```
 
 Catalog official RoboCup2D data archives before downloading large files:
@@ -128,6 +140,8 @@ The current implementation is intentionally simple:
   support positions.
 - Blend the heuristic trajectory with the top-k nearest trained templates,
   using separately tunable weights for ball and player columns.
+- Train a NumPy residual MLP on top of the template prediction and apply the
+  learned correction only after validating the residual blend strength.
 - Catalog official RoboCup2D data archives so larger template libraries can be
   selected deliberately before downloading multi-GB files.
 
