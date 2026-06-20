@@ -135,12 +135,19 @@ def blend_predictions(
     heuristic_df: pd.DataFrame,
     template_df: pd.DataFrame,
     template_weight: float,
+    ball_template_weight: float | None = None,
+    player_template_weight: float | None = None,
 ) -> pd.DataFrame:
     output_df = heuristic_df.copy()
     for column in evaluated_columns():
+        if column.startswith("b_"):
+            weight = template_weight if ball_template_weight is None else ball_template_weight
+        else:
+            weight = template_weight if player_template_weight is None else player_template_weight
+
         output_df[column] = (
-            (1.0 - template_weight) * heuristic_df[column].to_numpy(dtype=float)
-            + template_weight * template_df[column].to_numpy(dtype=float)
+            (1.0 - weight) * heuristic_df[column].to_numpy(dtype=float)
+            + weight * template_df[column].to_numpy(dtype=float)
         )
     return output_df
 
@@ -153,6 +160,8 @@ def generate_template_blend_submission(
     config: PredictionConfig,
     template_weight: float,
     template_count: int = 1,
+    ball_template_weight: float | None = None,
+    player_template_weight: float | None = None,
     leave_one_out: bool = True,
     frames: int = PREDICT_FRAMES,
     verbose: bool = True,
@@ -182,7 +191,13 @@ def generate_template_blend_submission(
                 template_gt_frames=template_gt_frames,
                 heuristic_df=heuristic_df,
             )
-            output_df = blend_predictions(heuristic_df, template_df, template_weight)
+            output_df = blend_predictions(
+                heuristic_df,
+                template_df,
+                template_weight,
+                ball_template_weight=ball_template_weight,
+                player_template_weight=player_template_weight,
+            )
             output_path = output_dir / target_name
             output_df.to_csv(output_path)
             if verbose:
@@ -299,6 +314,65 @@ def evaluate_template_blend_from_library(
     )
 
 
+def evaluate_template_blend_pairs_from_library(
+    input_dir: Path,
+    gt_dir: Path,
+    template_input_dir: Path,
+    template_gt_dir: Path,
+    config: PredictionConfig,
+    template_weight_pairs: list[tuple[float, float]],
+    template_count: int = 1,
+    frames: int = PREDICT_FRAMES,
+) -> list[tuple[tuple[float, float], EvaluationResult]]:
+    input_frames = read_tracking_frames(input_dir)
+    gt_frames = read_tracking_frames(gt_dir)
+    template_input_frames = read_tracking_frames(template_input_dir)
+    template_gt_frames = read_tracking_frames(template_gt_dir)
+    results: list[tuple[tuple[float, float], EvaluationResult]] = []
+
+    with TemporaryDirectory() as temp_dir:
+        heuristic_dir = Path(temp_dir) / "heuristic"
+        generate_submission(input_dir, heuristic_dir, frames, config, verbose=False)
+        heuristic_frames = read_tracking_frames(heuristic_dir)
+
+        template_frames: dict[str, pd.DataFrame] = {}
+        for target_name, heuristic_df in heuristic_frames.items():
+            template_names = choose_template_names_from_library(
+                target_name=target_name,
+                target_df=input_frames[target_name],
+                template_input_frames=template_input_frames,
+                exclude_matching_name=True,
+                template_count=template_count,
+            )
+            template_frames[target_name] = build_template_prediction_from_library(
+                target_input=input_frames[target_name],
+                template_names=template_names,
+                template_input_frames=template_input_frames,
+                template_gt_frames=template_gt_frames,
+                heuristic_df=heuristic_df,
+            )
+
+        for ball_weight, player_weight in template_weight_pairs:
+            scores = []
+            for target_name, heuristic_df in heuristic_frames.items():
+                prediction_df = blend_predictions(
+                    heuristic_df,
+                    template_frames[target_name],
+                    template_weight=player_weight,
+                    ball_template_weight=ball_weight,
+                    player_template_weight=player_weight,
+                )
+                scores.append(compute_scene_score(target_name, prediction_df, gt_frames[target_name]))
+            results.append(((ball_weight, player_weight), EvaluationResult(scores=scores)))
+
+    return sorted(
+        results,
+        key=lambda item: item[1].overall_average_error
+        if item[1].overall_average_error is not None
+        else float("inf"),
+    )
+
+
 def build_template_report(
     input_dir: Path,
     gt_dir: Path,
@@ -394,6 +468,56 @@ def build_template_library_report(
         lines.append(
             f"| {weight:.2f} | {evaluation.overall_average_error:.4f} | "
             f"{endpoint_error:.4f} |"
+        )
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def build_template_pair_library_report(
+    input_dir: Path,
+    gt_dir: Path,
+    template_input_dir: Path,
+    template_gt_dir: Path,
+    results: list[tuple[tuple[float, float], EvaluationResult]],
+    template_count: int = 1,
+) -> str:
+    lines = [
+        "# Template Library Pair-Weight Experiment Report",
+        "",
+        f"- Input directory: `{input_dir}`",
+        f"- Ground-truth directory: `{gt_dir}`",
+        f"- Template input directory: `{template_input_dir}`",
+        f"- Template ground-truth directory: `{template_gt_dir}`",
+        f"- Template count: {template_count}",
+        f"- Evaluated weight pairs: {len(results)}",
+        "",
+    ]
+
+    if not results:
+        lines.append("No results were produced.")
+        lines.append("")
+        return "\n".join(lines)
+
+    (best_ball_weight, best_player_weight), best_evaluation = results[0]
+    lines.extend(
+        [
+            "## Best Result",
+            "",
+            f"- Ball template weight: `{best_ball_weight:.2f}`",
+            f"- Player template weight: `{best_player_weight:.2f}`",
+            f"- Overall average error: `{best_evaluation.overall_average_error:.4f}`",
+            "",
+            "| Ball Weight | Player Weight | Overall Average Error | Endpoint Error |",
+            "| ---: | ---: | ---: | ---: |",
+        ]
+    )
+
+    for (ball_weight, player_weight), evaluation in results:
+        endpoint_error = float(np.mean([score.endpoint_error for score in evaluation.scores]))
+        lines.append(
+            f"| {ball_weight:.2f} | {player_weight:.2f} | "
+            f"{evaluation.overall_average_error:.4f} | {endpoint_error:.4f} |"
         )
 
     lines.append("")

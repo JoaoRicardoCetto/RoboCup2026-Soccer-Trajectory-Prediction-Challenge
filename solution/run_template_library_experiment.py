@@ -6,7 +6,9 @@ from pathlib import Path
 from stp_baseline.config import get_profile, profile_names
 from stp_baseline.templates import (
     build_template_library_report,
+    build_template_pair_library_report,
     evaluate_template_blend_from_library,
+    evaluate_template_blend_pairs_from_library,
 )
 
 
@@ -52,6 +54,11 @@ def parse_args() -> argparse.Namespace:
         help="Template weights to evaluate.",
     )
     parser.add_argument(
+        "--ball-player-weights",
+        nargs="+",
+        help="Optional ball:player template weight pairs, for example 0.70:0.80.",
+    )
+    parser.add_argument(
         "--template-count",
         type=int,
         default=1,
@@ -65,25 +72,61 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def parse_weight_pairs(raw_pairs: list[str] | None) -> list[tuple[float, float]]:
+    if not raw_pairs:
+        return []
+
+    pairs = []
+    for raw_pair in raw_pairs:
+        try:
+            raw_ball, raw_player = raw_pair.split(":", maxsplit=1)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid weight pair '{raw_pair}'. Expected format is ball:player."
+            ) from exc
+        pairs.append((float(raw_ball), float(raw_player)))
+    return pairs
+
+
 def main() -> None:
     args = parse_args()
-    results = evaluate_template_blend_from_library(
-        input_dir=args.input,
-        gt_dir=args.gt,
-        template_input_dir=args.template_input,
-        template_gt_dir=args.template_gt,
-        config=get_profile(args.profile),
-        template_weights=args.weights,
-        template_count=args.template_count,
-    )
-    report = build_template_library_report(
-        input_dir=args.input,
-        gt_dir=args.gt,
-        template_input_dir=args.template_input,
-        template_gt_dir=args.template_gt,
-        results=results,
-        template_count=args.template_count,
-    )
+    weight_pairs = parse_weight_pairs(args.ball_player_weights)
+    if weight_pairs:
+        results = evaluate_template_blend_pairs_from_library(
+            input_dir=args.input,
+            gt_dir=args.gt,
+            template_input_dir=args.template_input,
+            template_gt_dir=args.template_gt,
+            config=get_profile(args.profile),
+            template_weight_pairs=weight_pairs,
+            template_count=args.template_count,
+        )
+        report = build_template_pair_library_report(
+            input_dir=args.input,
+            gt_dir=args.gt,
+            template_input_dir=args.template_input,
+            template_gt_dir=args.template_gt,
+            results=results,
+            template_count=args.template_count,
+        )
+    else:
+        results = evaluate_template_blend_from_library(
+            input_dir=args.input,
+            gt_dir=args.gt,
+            template_input_dir=args.template_input,
+            template_gt_dir=args.template_gt,
+            config=get_profile(args.profile),
+            template_weights=args.weights,
+            template_count=args.template_count,
+        )
+        report = build_template_library_report(
+            input_dir=args.input,
+            gt_dir=args.gt,
+            template_input_dir=args.template_input,
+            template_gt_dir=args.template_gt,
+            results=results,
+            template_count=args.template_count,
+        )
     print(report)
 
     if args.output:

@@ -35,7 +35,17 @@ def parse_args() -> argparse.Namespace:
         "--template-weight",
         type=float,
         default=0.25,
-        help="Blend weight for nearest-template displacement prediction.",
+        help="Default blend weight for nearest-template displacement prediction.",
+    )
+    parser.add_argument(
+        "--ball-template-weight",
+        type=float,
+        help="Optional template blend weight for ball columns.",
+    )
+    parser.add_argument(
+        "--player-template-weight",
+        type=float,
+        help="Optional template blend weight for player columns.",
     )
     parser.add_argument(
         "--template-count",
@@ -61,6 +71,8 @@ def main() -> None:
         config=get_profile(args.profile),
         template_weight=args.template_weight,
         template_count=args.template_count,
+        ball_template_weight=args.ball_template_weight,
+        player_template_weight=args.player_template_weight,
         leave_one_out=not args.allow_self_template,
     )
 

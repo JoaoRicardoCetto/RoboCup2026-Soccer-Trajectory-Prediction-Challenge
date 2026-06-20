@@ -92,11 +92,17 @@ Generate a template-blended submission from a template library:
 python solution/generate_template_submission.py --input .agent/local-validation/input --template-input .agent/local-validation/input --template-gt .agent/local-validation/ground-truth --output .agent/local-validation/template-submission --template-weight 0.25
 ```
 
+Evaluate separate ball and player template weights:
+
+```bash
+python solution/run_template_library_experiment.py --input .agent/cyrus-helios-split/validation/input --gt .agent/cyrus-helios-split/validation/ground-truth --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --template-count 15 --ball-player-weights 0.75:0.80 0.80:0.80 --output .agent/cyrus-helios-template-pair-k15-experiments.md
+```
+
 Current recommended challenge submission after training on the extracted
 CYRUS/HELIOS scenes:
 
 ```bash
-python solution/generate_template_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --template-weight 0.80 --template-count 15
+python solution/generate_template_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --template-weight 0.80 --template-count 15 --ball-template-weight 0.75 --player-template-weight 0.80
 ```
 
 Catalog official RoboCup2D data archives before downloading large files:
@@ -120,6 +126,8 @@ The current implementation is intentionally simple:
 - Report per-object errors when ground truth is available.
 - Move attacking-half left-side support players toward plausible goal-scene
   support positions.
+- Blend the heuristic trajectory with the top-k nearest trained templates,
+  using separately tunable weights for ball and player columns.
 - Catalog official RoboCup2D data archives so larger template libraries can be
   selected deliberately before downloading multi-GB files.
 
