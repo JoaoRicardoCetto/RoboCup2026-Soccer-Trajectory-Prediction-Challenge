@@ -102,7 +102,7 @@ Current recommended challenge submission after training on the extracted
 CYRUS/HELIOS scenes:
 
 ```bash
-python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --model .agent/neural-residual-ball-motion-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/generate_combined_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --primary-model .agent/neural-residual-ball-motion-k10-b075-p078.npz --override-model .agent/ball-residual-stage2-ball-motion-k10-h032.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 ```
 
 Train the current residual neural model:
@@ -121,6 +121,18 @@ Generate validation predictions with the residual neural model:
 
 ```bash
 python solution/generate_neural_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/neural-residual-ball-motion-k10-b075-p078-a090 --model .agent/neural-residual-ball-motion-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+```
+
+Train the second-stage ball-only residual after generating primary predictions:
+
+```bash
+python solution/train_neural_residual_from_base.py --train-input .agent/cyrus-helios-split/train/input --train-base .agent/cyrus-helios-split/train/neural-primary-ball-motion-k10-b075-p078-a090 --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-base .agent/cyrus-helios-split/validation/neural-primary-ball-motion-k10-b075-p078-a090 --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/ball-residual-stage2-ball-motion-k10-h032.npz --report .agent/ball-residual-stage2-ball-motion-k10-h032-report.md --target-columns b_x b_y --hidden-size 32 --epochs 300 --batch-size 64 --learning-rate 0.0008 --weight-decay 0.001 --history-frames 6
+```
+
+Generate validation predictions with the combined residual models:
+
+```bash
+python solution/generate_combined_neural_submission.py --input .agent/cyrus-helios-split/validation/input --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-split/validation/combined-ball-stage2-h032-a028 --primary-model .agent/neural-residual-ball-motion-k10-b075-p078.npz --override-model .agent/ball-residual-stage2-ball-motion-k10-h032.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 ```
 
 Catalog official RoboCup2D data archives before downloading large files:
@@ -150,6 +162,8 @@ The current implementation is intentionally simple:
   adds recent ball velocity and direction to the original position context.
 - Train a NumPy residual MLP on top of the template prediction and apply the
   learned correction only after validating the residual blend strength.
+- Optionally apply a second-stage ball-only residual model on top of the primary
+  residual model.
 - Catalog official RoboCup2D data archives so larger template libraries can be
   selected deliberately before downloading multi-GB files.
 
