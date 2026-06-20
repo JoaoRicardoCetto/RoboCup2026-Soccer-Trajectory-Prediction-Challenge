@@ -226,6 +226,61 @@ def evaluate_template_blend(
     )
 
 
+def evaluate_template_blend_from_library(
+    input_dir: Path,
+    gt_dir: Path,
+    template_input_dir: Path,
+    template_gt_dir: Path,
+    config: PredictionConfig,
+    template_weights: list[float],
+    frames: int = PREDICT_FRAMES,
+) -> list[tuple[float, EvaluationResult]]:
+    input_frames = read_tracking_frames(input_dir)
+    gt_frames = read_tracking_frames(gt_dir)
+    template_input_frames = read_tracking_frames(template_input_dir)
+    template_gt_frames = read_tracking_frames(template_gt_dir)
+    results: list[tuple[float, EvaluationResult]] = []
+
+    with TemporaryDirectory() as temp_dir:
+        heuristic_dir = Path(temp_dir) / "heuristic"
+        generate_submission(input_dir, heuristic_dir, frames, config, verbose=False)
+        heuristic_frames = read_tracking_frames(heuristic_dir)
+
+        template_frames: dict[str, pd.DataFrame] = {}
+        for target_name, heuristic_df in heuristic_frames.items():
+            template_names = choose_template_names_from_library(
+                target_name=target_name,
+                target_df=input_frames[target_name],
+                template_input_frames=template_input_frames,
+                exclude_matching_name=True,
+            )
+            template_frames[target_name] = build_template_prediction_from_library(
+                target_input=input_frames[target_name],
+                template_names=template_names,
+                template_input_frames=template_input_frames,
+                template_gt_frames=template_gt_frames,
+                heuristic_df=heuristic_df,
+            )
+
+        for template_weight in template_weights:
+            scores = []
+            for target_name, heuristic_df in heuristic_frames.items():
+                prediction_df = blend_predictions(
+                    heuristic_df,
+                    template_frames[target_name],
+                    template_weight,
+                )
+                scores.append(compute_scene_score(target_name, prediction_df, gt_frames[target_name]))
+            results.append((template_weight, EvaluationResult(scores=scores)))
+
+    return sorted(
+        results,
+        key=lambda item: item[1].overall_average_error
+        if item[1].overall_average_error is not None
+        else float("inf"),
+    )
+
+
 def build_template_report(
     input_dir: Path,
     gt_dir: Path,
@@ -271,6 +326,53 @@ def build_template_report(
     lines.append("| --- | ---: | ---: |")
     for score in best_evaluation.scores:
         lines.append(f"| `{score.filename}` | {score.average_error:.4f} | {score.endpoint_error:.4f} |")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def build_template_library_report(
+    input_dir: Path,
+    gt_dir: Path,
+    template_input_dir: Path,
+    template_gt_dir: Path,
+    results: list[tuple[float, EvaluationResult]],
+) -> str:
+    lines = [
+        "# Template Library Experiment Report",
+        "",
+        f"- Input directory: `{input_dir}`",
+        f"- Ground-truth directory: `{gt_dir}`",
+        f"- Template input directory: `{template_input_dir}`",
+        f"- Template ground-truth directory: `{template_gt_dir}`",
+        f"- Evaluated template weights: {len(results)}",
+        "",
+    ]
+
+    if not results:
+        lines.append("No results were produced.")
+        lines.append("")
+        return "\n".join(lines)
+
+    best_weight, best_evaluation = results[0]
+    lines.extend(
+        [
+            "## Best Result",
+            "",
+            f"- Template weight: `{best_weight:.2f}`",
+            f"- Overall average error: `{best_evaluation.overall_average_error:.4f}`",
+            "",
+            "| Weight | Overall Average Error | Endpoint Error |",
+            "| ---: | ---: | ---: |",
+        ]
+    )
+
+    for weight, evaluation in results:
+        endpoint_error = float(np.mean([score.endpoint_error for score in evaluation.scores]))
+        lines.append(
+            f"| {weight:.2f} | {evaluation.overall_average_error:.4f} | "
+            f"{endpoint_error:.4f} |"
+        )
 
     lines.append("")
     return "\n".join(lines)

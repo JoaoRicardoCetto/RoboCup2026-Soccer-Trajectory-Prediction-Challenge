@@ -80,6 +80,12 @@ Evaluate a leave-one-out nearest-template blend:
 python solution/run_template_experiment.py --input .agent/local-validation/input --gt .agent/local-validation/ground-truth --output .agent/template-experiments.md
 ```
 
+Evaluate template blending with a separate training library:
+
+```bash
+python solution/run_template_library_experiment.py --input .agent/cyrus-helios-split/validation/input --gt .agent/cyrus-helios-split/validation/ground-truth --template-input .agent/cyrus-helios-split/train/input --template-gt .agent/cyrus-helios-split/train/ground-truth --output .agent/cyrus-helios-template-library-experiments.md
+```
+
 Generate a template-blended submission from a template library:
 
 ```bash
