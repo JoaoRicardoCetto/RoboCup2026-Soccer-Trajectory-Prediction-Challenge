@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .constants import BALL_GOAL_X, LEFT_PLAYERS
+from .config import PredictionConfig
 
 
 @dataclass(frozen=True)
@@ -56,12 +57,22 @@ def infer_focus_player(event_path: Path, df: pd.DataFrame) -> str:
     return nearest_left_player(df)
 
 
-def build_prediction_hint(tracking_path: Path, df: pd.DataFrame) -> PredictionHint:
+def build_prediction_hint(
+    tracking_path: Path,
+    df: pd.DataFrame,
+    config: PredictionConfig,
+) -> PredictionHint:
     event_path = tracking_path.with_name(
         tracking_path.name.replace(".tracking.csv", ".event.csv")
     )
     last_ball_y = float(df["b_y"].iloc[-1])
-    ball_target_y = float(np.clip(last_ball_y * 0.15, -6.5, 6.5))
+    ball_target_y = float(
+        np.clip(
+            last_ball_y * config.ball_target_y_scale,
+            -config.ball_target_y_limit,
+            config.ball_target_y_limit,
+        )
+    )
     focus_player = infer_focus_player(event_path, df)
 
     return PredictionHint(
