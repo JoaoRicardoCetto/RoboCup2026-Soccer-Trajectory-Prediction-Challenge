@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from zipfile import ZipFile
 
 import pandas as pd
 
@@ -47,8 +48,8 @@ def is_eligible_goal_scene(
     return bool((history["playmode"] == "play_on").all())
 
 
-def scene_filename(source_path: Path, scene_number: int) -> str:
-    base = source_path.name.removesuffix(".tracking.csv")
+def scene_filename_from_name(source_name: str, scene_number: int) -> str:
+    base = PurePosixPath(source_name).name.removesuffix(".tracking.csv")
     return f"{base}_scene{scene_number:02d}.tracking.csv"
 
 
@@ -60,18 +61,15 @@ def split_event_data(event_df: pd.DataFrame, input_last_cycle: int) -> pd.DataFr
     return event_df.copy()
 
 
-def extract_scenes_from_file(
-    tracking_path: Path,
+def extract_scenes_from_frames(
+    source_name: str,
+    df: pd.DataFrame,
+    event_df: pd.DataFrame,
     input_dir: Path,
     gt_dir: Path,
     history_frames: int,
     predict_frames: int,
 ) -> list[ExtractedScene]:
-    df = pd.read_csv(tracking_path)
-    event_path = tracking_path.with_name(
-        tracking_path.name.replace(".tracking.csv", ".event.csv")
-    )
-    event_df = pd.read_csv(event_path) if event_path.exists() else pd.DataFrame()
     scenes: list[ExtractedScene] = []
 
     for scene_number, goal_position in enumerate(goal_scene_positions(df), start=1):
@@ -87,7 +85,7 @@ def extract_scenes_from_file(
         if len(target_df) != predict_frames:
             continue
 
-        filename = scene_filename(tracking_path, scene_number)
+        filename = scene_filename_from_name(source_name, scene_number)
         input_df.to_csv(input_dir / filename, index=False)
         target_df.to_csv(gt_dir / filename, index=False)
 
@@ -110,6 +108,29 @@ def extract_scenes_from_file(
         )
 
     return scenes
+
+
+def extract_scenes_from_file(
+    tracking_path: Path,
+    input_dir: Path,
+    gt_dir: Path,
+    history_frames: int,
+    predict_frames: int,
+) -> list[ExtractedScene]:
+    df = pd.read_csv(tracking_path)
+    event_path = tracking_path.with_name(
+        tracking_path.name.replace(".tracking.csv", ".event.csv")
+    )
+    event_df = pd.read_csv(event_path) if event_path.exists() else pd.DataFrame()
+    return extract_scenes_from_frames(
+        source_name=tracking_path.name,
+        df=df,
+        event_df=event_df,
+        input_dir=input_dir,
+        gt_dir=gt_dir,
+        history_frames=history_frames,
+        predict_frames=predict_frames,
+    )
 
 
 def extract_validation_split(
@@ -138,11 +159,86 @@ def extract_validation_split(
     return scenes
 
 
-def build_split_report(source_dir: Path, output_dir: Path, scenes: list[ExtractedScene]) -> str:
+def read_csv_member(zip_file: ZipFile, member_name: str) -> pd.DataFrame:
+    with zip_file.open(member_name) as file_obj:
+        try:
+            return pd.read_csv(file_obj)
+        except pd.errors.EmptyDataError:
+            return pd.DataFrame()
+
+
+def extract_validation_split_from_zip(
+    archive_path: Path,
+    output_dir: Path,
+    history_frames: int = 50,
+    predict_frames: int = PREDICT_FRAMES,
+    max_files: int | None = None,
+) -> list[ExtractedScene]:
+    input_dir = output_dir / "input"
+    gt_dir = output_dir / "ground-truth"
+    input_dir.mkdir(parents=True, exist_ok=True)
+    gt_dir.mkdir(parents=True, exist_ok=True)
+
+    scenes: list[ExtractedScene] = []
+    processed_files = 0
+    with ZipFile(archive_path) as zip_file:
+        members = sorted(
+            member
+            for member in zip_file.namelist()
+            if member.lower().endswith(".tracking.csv")
+        )
+        event_member_names = {
+            member
+            for member in zip_file.namelist()
+            if member.lower().endswith(".event.csv")
+        }
+        event_members_by_name = {
+            PurePosixPath(member).name: member
+            for member in event_member_names
+        }
+
+        for tracking_member in members:
+            if max_files is not None and processed_files >= max_files:
+                break
+
+            tracking_df = read_csv_member(zip_file, tracking_member)
+            event_name = PurePosixPath(tracking_member).name.replace(
+                ".tracking.csv", ".event.csv"
+            )
+            sibling_event_member = str(
+                PurePosixPath(tracking_member).with_name(event_name)
+            )
+            event_member = (
+                sibling_event_member
+                if sibling_event_member in event_member_names
+                else event_members_by_name.get(event_name)
+            )
+            event_df = (
+                read_csv_member(zip_file, event_member)
+                if event_member is not None
+                else pd.DataFrame()
+            )
+            scenes.extend(
+                extract_scenes_from_frames(
+                    source_name=tracking_member,
+                    df=tracking_df,
+                    event_df=event_df,
+                    input_dir=input_dir,
+                    gt_dir=gt_dir,
+                    history_frames=history_frames,
+                    predict_frames=predict_frames,
+                )
+            )
+            processed_files += 1
+
+    return scenes
+
+
+def build_split_report(source: Path, output_dir: Path, scenes: list[ExtractedScene]) -> str:
     lines = [
         "# Validation Split Report",
         "",
-        f"- Source directory: `{source_dir}`",
+        f"- Source: `{source}`",
         f"- Output directory: `{output_dir}`",
         f"- Extracted scenes: {len(scenes)}",
         "",
@@ -163,4 +259,3 @@ def build_split_report(source_dir: Path, output_dir: Path, scenes: list[Extracte
         lines.append("")
 
     return "\n".join(lines)
-

@@ -47,6 +47,12 @@ Extract local validation scenes from full tracking data:
 python solution/create_validation_split.py --source example/ground-truth --output .agent/local-validation --report .agent/local-validation-split.md
 ```
 
+Extract validation scenes directly from a downloaded CSV archive:
+
+```bash
+python solution/create_validation_split.py --archive path/to/cyrus2024-helios2024_csv.zip --output .agent/cyrus-helios-validation --report .agent/cyrus-helios-validation.md --max-files 5
+```
+
 Run curated heuristic experiments on the bundled example split:
 
 ```bash
