@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from .config import PredictionConfig
-from .constants import BALL_X_LIMIT, BALL_Y_LIMIT, PLAYER_X_LIMIT, PLAYER_Y_LIMIT
+from .constants import BALL_X_LIMIT, BALL_Y_LIMIT, LEFT_PLAYERS, PLAYER_X_LIMIT, PLAYER_Y_LIMIT
 from .hints import PredictionHint
 from .math_utils import decayed_factor, limit_vector, smoothstep, weighted_average
 
@@ -92,6 +92,22 @@ def predict_positions(
                 )
                 x = (1.0 - focus_weight) * x + focus_weight * focus_x
                 y = (1.0 - focus_weight) * y + focus_weight * focus_y
+            elif (
+                prefix in LEFT_PLAYERS
+                and last_x >= config.support_min_x
+                and config.support_weight > 0.0
+            ):
+                support_weight = config.support_weight * smoothstep(ratio)
+                support_x = max(
+                    last_x,
+                    min(config.focus_x_limit, hint.ball_target_x - config.support_goal_margin),
+                )
+                support_y = (
+                    config.support_y_target_weight * hint.ball_target_y
+                    + (1.0 - config.support_y_target_weight) * last_y
+                )
+                x = (1.0 - support_weight) * x + support_weight * support_x
+                y = (1.0 - support_weight) * y + support_weight * support_y
 
             x = float(np.clip(x, -PLAYER_X_LIMIT, PLAYER_X_LIMIT))
             y = float(np.clip(y, -PLAYER_Y_LIMIT, PLAYER_Y_LIMIT))

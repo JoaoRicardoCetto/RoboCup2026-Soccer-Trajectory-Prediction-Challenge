@@ -55,5 +55,8 @@ The current implementation is intentionally simple:
 - Use the latest `.event.csv` action to identify the likely left-side attacking
   focus player and gently move that player toward the goal action.
 - Allow named heuristic profiles and curated parameter experiments.
+- Report per-object errors when ground truth is available.
+- Move attacking-half left-side support players toward plausible goal-scene
+  support positions.
 
 This is a starting point for model work, not a final competitive solution.

@@ -22,6 +22,14 @@ class SceneScore:
     filename: str
     average_error: float
     endpoint_error: float
+    object_scores: list["ObjectScore"]
+
+
+@dataclass(frozen=True)
+class ObjectScore:
+    name: str
+    average_error: float
+    endpoint_error: float
 
 
 @dataclass(frozen=True)
@@ -33,6 +41,29 @@ class EvaluationResult:
         if not self.scores:
             return None
         return float(np.mean([score.average_error for score in self.scores]))
+
+    @property
+    def object_scores(self) -> list[ObjectScore]:
+        if not self.scores:
+            return []
+
+        object_names = [score.name for score in self.scores[0].object_scores]
+        aggregated: list[ObjectScore] = []
+        for name in object_names:
+            matching = [
+                object_score
+                for scene in self.scores
+                for object_score in scene.object_scores
+                if object_score.name == name
+            ]
+            aggregated.append(
+                ObjectScore(
+                    name=name,
+                    average_error=float(np.mean([score.average_error for score in matching])),
+                    endpoint_error=float(np.mean([score.endpoint_error for score in matching])),
+                )
+            )
+        return aggregated
 
 
 def tracking_files(folder: Path) -> list[Path]:
@@ -105,22 +136,33 @@ def compute_scene_score(
 
     errors: list[np.ndarray] = []
     endpoint_errors: list[float] = []
+    object_scores: list[ObjectScore] = []
 
     for idx in range(0, len(columns), 2):
         x_col = columns[idx]
         y_col = columns[idx + 1]
+        object_name = x_col[:-2]
         x_pred = aligned_submit[x_col].to_numpy(dtype=float)
         y_pred = aligned_submit[y_col].to_numpy(dtype=float)
         x_gt = aligned_gt[x_col].to_numpy(dtype=float)
         y_gt = aligned_gt[y_col].to_numpy(dtype=float)
         distances = np.sqrt((x_pred - x_gt) ** 2 + (y_pred - y_gt) ** 2)
         errors.append(distances)
-        endpoint_errors.append(float(distances[-1]))
+        endpoint_error = float(distances[-1])
+        endpoint_errors.append(endpoint_error)
+        object_scores.append(
+            ObjectScore(
+                name=object_name,
+                average_error=float(np.mean(distances)),
+                endpoint_error=endpoint_error,
+            )
+        )
 
     return SceneScore(
         filename=filename,
         average_error=float(np.mean(np.concatenate(errors))),
         endpoint_error=float(np.mean(endpoint_errors)),
+        object_scores=object_scores,
     )
 
 
@@ -179,6 +221,22 @@ def build_markdown_report(
                 lines.append(
                     f"| `{score.filename}` | {score.average_error:.4f} | "
                     f"{score.endpoint_error:.4f} |"
+                )
+
+            object_scores = sorted(
+                evaluation.object_scores,
+                key=lambda object_score: object_score.average_error,
+                reverse=True,
+            )
+            lines.append("")
+            lines.append("## Object Error Breakdown")
+            lines.append("")
+            lines.append("| Object | Average Error | Endpoint Error |")
+            lines.append("| --- | ---: | ---: |")
+            for object_score in object_scores:
+                lines.append(
+                    f"| `{object_score.name}` | {object_score.average_error:.4f} | "
+                    f"{object_score.endpoint_error:.4f} |"
                 )
     else:
         lines.append("")

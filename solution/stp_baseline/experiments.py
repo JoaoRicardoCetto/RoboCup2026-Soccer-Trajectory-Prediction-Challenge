@@ -32,29 +32,41 @@ def curated_experiment_configs() -> list[PredictionConfig]:
         (0.50, 0.98, 0.35),
         (0.60, 0.99, 0.50),
     ]
+    support_values = [
+        (0.00, 5.0, 0.50),
+        (0.25, 5.0, 0.50),
+        (0.40, 5.0, 0.50),
+        (0.55, 5.0, 0.50),
+        (0.40, 10.0, 0.50),
+    ]
     velocity_windows = [5, 8, 12]
 
     for window in velocity_windows:
         for ball_target_weight, ball_decay, ball_target_y_scale in ball_values:
             for player_velocity_weight, player_decay, focus_weight in player_values:
-                name = (
-                    f"w{window}_bt{ball_target_weight:g}_bd{ball_decay:g}"
-                    f"_bys{ball_target_y_scale:g}_pv{player_velocity_weight:g}"
-                    f"_pd{player_decay:g}_fw{focus_weight:g}"
-                )
-                configs.append(
-                    replace(
-                        BASELINE_CONFIG,
-                        name=name,
-                        velocity_window=window,
-                        ball_target_weight=ball_target_weight,
-                        ball_decay=ball_decay,
-                        ball_target_y_scale=ball_target_y_scale,
-                        player_velocity_weight=player_velocity_weight,
-                        player_decay=player_decay,
-                        focus_weight=focus_weight,
+                for support_weight, support_goal_margin, support_y_target_weight in support_values:
+                    name = (
+                        f"w{window}_bt{ball_target_weight:g}_bd{ball_decay:g}"
+                        f"_bys{ball_target_y_scale:g}_pv{player_velocity_weight:g}"
+                        f"_pd{player_decay:g}_fw{focus_weight:g}"
+                        f"_sw{support_weight:g}_sgm{support_goal_margin:g}"
                     )
-                )
+                    configs.append(
+                        replace(
+                            BASELINE_CONFIG,
+                            name=name,
+                            velocity_window=window,
+                            ball_target_weight=ball_target_weight,
+                            ball_decay=ball_decay,
+                            ball_target_y_scale=ball_target_y_scale,
+                            player_velocity_weight=player_velocity_weight,
+                            player_decay=player_decay,
+                            focus_weight=focus_weight,
+                            support_weight=support_weight,
+                            support_goal_margin=support_goal_margin,
+                            support_y_target_weight=support_y_target_weight,
+                        )
+                    )
 
     seen: set[str] = set()
     unique_configs: list[PredictionConfig] = []

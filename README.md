@@ -15,6 +15,9 @@ The default profile is `example_tuned`, the best local heuristic profile found
 so far on the bundled example split. Use `--profile baseline` to reproduce the
 first implementation.
 
+When ground truth is available, the report command also includes per-object
+errors to guide the next tuning step.
+
 Validate the generated files:
 
 ```bash

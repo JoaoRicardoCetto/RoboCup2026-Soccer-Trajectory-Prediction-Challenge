@@ -20,6 +20,10 @@ class PredictionConfig:
     focus_goal_margin: float = 2.0
     focus_x_limit: float = 51.5
     focus_y_target_weight: float = 0.75
+    support_weight: float = 0.0
+    support_min_x: float = 0.0
+    support_goal_margin: float = 5.0
+    support_y_target_weight: float = 0.50
 
     def to_dict(self) -> dict[str, float | int | str]:
         return asdict(self)
@@ -53,13 +57,16 @@ ATTACKING_CONFIG = replace(
 EXAMPLE_TUNED_CONFIG = replace(
     BASELINE_CONFIG,
     name="example_tuned",
-    velocity_window=5,
+    velocity_window=12,
     player_velocity_weight=0.60,
     ball_decay=0.90,
     player_decay=0.99,
     ball_target_weight=0.75,
     ball_target_y_scale=0.0,
     focus_weight=0.50,
+    support_weight=0.40,
+    support_goal_margin=5.0,
+    support_y_target_weight=0.50,
 )
 
 PROFILES = {
