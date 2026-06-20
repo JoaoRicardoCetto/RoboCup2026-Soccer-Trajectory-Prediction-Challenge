@@ -166,6 +166,11 @@ The promoted blend weight is `0.15` for the PyTorch temporal prediction. It
 improved the original split from `2.4836` to `2.4789` and the offset2 split
 from `2.4366` to `2.4287`.
 
+Three PyTorch temporal seeds were also averaged on the original split. The
+temporal-only average improved to `2.5875`, but its best blend with the primary
+ensemble reached only `2.4792`, so the single temporal checkpoint remains the
+recommended blend component.
+
 Catalog official RoboCup2D data archives before downloading large files:
 
 ```bash
