@@ -2,17 +2,18 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from tempfile import TemporaryDirectory
+
+import pandas as pd
 
 from .config import ATTACKING_CONFIG, BASELINE_CONFIG, CONSERVATIVE_CONFIG, PredictionConfig
 from .constants import PREDICT_FRAMES
 from .evaluation import (
     EvaluationResult,
-    evaluate_submission_frames,
+    compute_scene_score,
     read_tracking_frames,
-    validate_submission_frames,
+    tracking_files,
 )
-from .submission import generate_submission
+from .submission import generate_submission_frame
 
 
 def curated_experiment_configs() -> list[PredictionConfig]:
@@ -88,19 +89,30 @@ def rank_configs(
     frames: int = PREDICT_FRAMES,
 ) -> list[tuple[PredictionConfig, EvaluationResult]]:
     results: list[tuple[PredictionConfig, EvaluationResult]] = []
-    input_frames = read_tracking_frames(input_dir)
+    input_paths = {path.name: path for path in tracking_files(input_dir)}
+    input_frames = {
+        path.name: pd.read_csv(path)
+        for path in tracking_files(input_dir)
+    }
     gt_frames = read_tracking_frames(gt_dir)
 
     for config in configs:
-        with TemporaryDirectory() as temp_dir:
-            submit_dir = Path(temp_dir) / "submission"
-            generate_submission(input_dir, submit_dir, frames, config, verbose=False)
-            validation = validate_submission_frames(input_frames, submit_dir, frames)
-            if not validation.ok:
+        scores = []
+        for filename, input_df in input_frames.items():
+            gt_df = gt_frames.get(filename)
+            if gt_df is None:
                 continue
-            evaluation = evaluate_submission_frames(gt_frames, submit_dir)
-            if evaluation.overall_average_error is None:
-                continue
+
+            prediction_df = generate_submission_frame(
+                input_path=input_paths[filename],
+                df=input_df,
+                frames=frames,
+                config=config,
+            ).set_index("#")
+            scores.append(compute_scene_score(filename, prediction_df, gt_df))
+
+        evaluation = EvaluationResult(scores=scores)
+        if evaluation.overall_average_error is not None:
             results.append((config, evaluation))
 
     return sorted(

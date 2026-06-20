@@ -68,13 +68,12 @@ def set_positions_and_velocities(
             previous_y = y
 
 
-def generate_submission_file(
+def generate_submission_frame(
     input_path: Path,
-    output_path: Path,
+    df: pd.DataFrame,
     frames: int,
     config: PredictionConfig = BASELINE_CONFIG,
-) -> None:
-    df = pd.read_csv(input_path)
+) -> pd.DataFrame:
     if df.empty:
         raise ValueError(f"Input file is empty: {input_path}")
 
@@ -88,6 +87,18 @@ def generate_submission_file(
     set_future_indices(future_df, df, frames)
     set_future_metadata(future_df, df, frames)
     set_positions_and_velocities(future_df, df, prefixes, frames, hint, config)
+
+    return future_df
+
+
+def generate_submission_file(
+    input_path: Path,
+    output_path: Path,
+    frames: int,
+    config: PredictionConfig = BASELINE_CONFIG,
+) -> None:
+    df = pd.read_csv(input_path)
+    future_df = generate_submission_frame(input_path, df, frames, config)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     future_df.to_csv(output_path, index=False)
