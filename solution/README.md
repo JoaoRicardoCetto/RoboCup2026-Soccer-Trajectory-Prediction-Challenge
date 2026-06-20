@@ -104,7 +104,8 @@ CYRUS/HELIOS scenes:
 ```bash
 python solution/generate_neural_ensemble_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ensemble-ball-motion-seeds20-21-22 --models .agent/neural-residual-ball-motion-k10-b075-p078.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260621.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260622.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/generate_torch_temporal_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-torch-temporal-ball-motion-k10 --model .agent/torch-temporal-ball-motion-k10.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
-python solution/blend_submissions.py --inputs .agent/final-ensemble-ball-motion-seeds20-21-22 .agent/final-torch-temporal-ball-motion-k10 --weights 0.85 0.15 --output submission
+python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-motion-context-k10-b075-p078 --model .agent/neural-residual-motion-context-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/blend_submissions.py --inputs .agent/final-ensemble-ball-motion-seeds20-21-22 .agent/final-torch-temporal-ball-motion-k10 .agent/final-motion-context-k10-b075-p078 --weights 0.527 0.093 0.38 --output submission
 ```
 
 Train the current residual neural model:
@@ -171,6 +172,11 @@ temporal-only average improved to `2.5875`, but its best blend with the primary
 ensemble reached only `2.4792`, so the single temporal checkpoint remains the
 recommended blend component.
 
+The current promoted submission adds a motion-context residual model with
+features for template/heuristic disagreement, recent velocity, and recent
+acceleration. The final blend improved the original split to `2.4537` and the
+offset2 split to `2.4072`.
+
 Catalog official RoboCup2D data archives before downloading large files:
 
 ```bash
@@ -204,6 +210,9 @@ The current implementation is intentionally simple:
   improves across deterministic splits.
 - Keep an optional PyTorch GRU residual experiment available for testing a
   temporal model that predicts per-frame correction sequences.
+- Train an optional motion-context residual model that receives the usual base
+  trajectory plus template/heuristic disagreement, recent velocity, and recent
+  acceleration features.
 - Catalog official RoboCup2D data archives so larger template libraries can be
   selected deliberately before downloading multi-GB files.
 
