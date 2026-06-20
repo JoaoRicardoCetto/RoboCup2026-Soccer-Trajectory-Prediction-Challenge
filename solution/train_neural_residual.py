@@ -11,6 +11,8 @@ from stp_baseline.neural_residual import (
     build_residual_dataset,
     evaluate_neural_predictions,
     generate_base_predictions,
+    generate_heuristic_predictions,
+    residual_feature_modes,
     save_model,
     train_residual_mlp,
 )
@@ -55,6 +57,12 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--history-frames", type=int, default=6)
     parser.add_argument(
+        "--residual-feature-mode",
+        choices=residual_feature_modes(),
+        default="standard",
+        help="Feature set used by the residual model.",
+    )
+    parser.add_argument(
         "--target-columns",
         nargs="+",
         default=evaluated_columns(),
@@ -86,6 +94,8 @@ def main() -> None:
         temp_path = Path(temp_dir)
         train_base_dir = temp_path / "train-base"
         validation_base_dir = temp_path / "validation-base"
+        train_heuristic_dir = temp_path / "train-heuristic"
+        validation_heuristic_dir = temp_path / "validation-heuristic"
 
         generate_base_predictions(
             input_dir=args.train_input,
@@ -113,6 +123,9 @@ def main() -> None:
             template_feature_mode=args.template_feature_mode,
             leave_one_out=True,
         )
+        if args.residual_feature_mode != "standard":
+            generate_heuristic_predictions(args.train_input, train_heuristic_dir, config)
+            generate_heuristic_predictions(args.validation_input, validation_heuristic_dir, config)
 
         train_dataset = build_residual_dataset(
             input_dir=args.train_input,
@@ -120,6 +133,8 @@ def main() -> None:
             gt_dir=args.train_gt,
             history_frames=args.history_frames,
             target_columns=args.target_columns,
+            feature_mode=args.residual_feature_mode,
+            heuristic_dir=train_heuristic_dir if args.residual_feature_mode != "standard" else None,
         )
         validation_dataset = build_residual_dataset(
             input_dir=args.validation_input,
@@ -127,6 +142,10 @@ def main() -> None:
             gt_dir=args.validation_gt,
             history_frames=args.history_frames,
             target_columns=args.target_columns,
+            feature_mode=args.residual_feature_mode,
+            heuristic_dir=validation_heuristic_dir
+            if args.residual_feature_mode != "standard"
+            else None,
         )
 
         model, history = train_residual_mlp(
@@ -166,6 +185,7 @@ def main() -> None:
                 "ball_template_weight": f"{args.ball_template_weight}",
                 "player_template_weight": f"{args.player_template_weight}",
                 "template_feature_mode": args.template_feature_mode,
+                "residual_feature_mode": args.residual_feature_mode,
                 "target_columns": ",".join(args.target_columns),
                 "validation_error": f"{best.evaluation.overall_average_error:.6f}",
             },

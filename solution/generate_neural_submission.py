@@ -8,6 +8,7 @@ from stp_baseline.config import get_profile, profile_names
 from stp_baseline.neural_residual import (
     build_residual_dataset,
     generate_base_predictions,
+    generate_heuristic_predictions,
     load_model,
     residuals_to_frames,
     write_prediction_frames,
@@ -66,12 +67,14 @@ def main() -> None:
 
     with TemporaryDirectory() as temp_dir:
         base_dir = Path(temp_dir) / "base"
+        heuristic_dir = Path(temp_dir) / "heuristic"
+        config = get_profile(args.profile)
         generate_base_predictions(
             input_dir=args.input,
             template_input_dir=args.template_input,
             template_gt_dir=args.template_gt,
             output_dir=base_dir,
-            config=get_profile(args.profile),
+            config=config,
             template_weight=args.template_weight,
             template_count=args.template_count,
             ball_template_weight=args.ball_template_weight,
@@ -79,12 +82,17 @@ def main() -> None:
             template_feature_mode=args.template_feature_mode,
             leave_one_out=not args.allow_self_template,
         )
+        residual_feature_mode = metadata.get("residual_feature_mode", "standard")
+        if residual_feature_mode != "standard":
+            generate_heuristic_predictions(args.input, heuristic_dir, config)
         dataset = build_residual_dataset(
             input_dir=args.input,
             base_dir=base_dir,
             gt_dir=None,
             history_frames=history_frames,
             target_columns=target_columns,
+            feature_mode=residual_feature_mode,
+            heuristic_dir=heuristic_dir if residual_feature_mode != "standard" else None,
         )
         predicted_residuals = model.predict(dataset.features)
         output_frames = residuals_to_frames(

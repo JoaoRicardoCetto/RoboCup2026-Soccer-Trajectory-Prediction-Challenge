@@ -11,7 +11,10 @@ from .config import PredictionConfig
 from .constants import BALL_X_LIMIT, BALL_Y_LIMIT, PLAYER_X_LIMIT, PLAYER_Y_LIMIT, PREDICT_FRAMES
 from .evaluation import EvaluationResult, compute_scene_score, read_tracking_frames
 from .schema import evaluated_columns
+from .submission import generate_submission
 from .templates import generate_template_blend_submission
+
+RESIDUAL_FEATURE_MODES = ("standard", "motion_context")
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,10 @@ class TrainingHistory:
 class NeuralEvaluation:
     alpha: float
     evaluation: EvaluationResult
+
+
+def residual_feature_modes() -> tuple[str, ...]:
+    return RESIDUAL_FEATURE_MODES
 
 
 def coordinate_scales(columns: list[str] | None = None) -> np.ndarray:
@@ -75,18 +82,88 @@ def normalized_future(df: pd.DataFrame, frames: int = PREDICT_FRAMES) -> np.ndar
     return (values / coordinate_scales()).reshape(-1)
 
 
+def recent_velocity(input_df: pd.DataFrame) -> np.ndarray:
+    columns = evaluated_columns()
+    scales = coordinate_scales(columns)
+    values = input_df[columns].tail(2).to_numpy(dtype=np.float32)
+    if len(values) < 2:
+        return np.zeros(len(columns), dtype=np.float32)
+    return ((values[-1] - values[-2]) / scales).astype(np.float32)
+
+
+def recent_acceleration(input_df: pd.DataFrame) -> np.ndarray:
+    columns = evaluated_columns()
+    scales = coordinate_scales(columns)
+    values = input_df[columns].tail(3).to_numpy(dtype=np.float32)
+    if len(values) < 3:
+        return np.zeros(len(columns), dtype=np.float32)
+    previous_velocity = values[-2] - values[-3]
+    current_velocity = values[-1] - values[-2]
+    return ((current_velocity - previous_velocity) / scales).astype(np.float32)
+
+
+def normalized_prediction_disagreement(
+    base_df: pd.DataFrame,
+    heuristic_df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+) -> np.ndarray:
+    columns = evaluated_columns()
+    base_values = base_df[columns].head(frames).to_numpy(dtype=np.float32)
+    heuristic_values = heuristic_df[columns].head(frames).to_numpy(dtype=np.float32)
+    return ((base_values - heuristic_values) / coordinate_scales()).reshape(-1).astype(np.float32)
+
+
+def disagreement_summary(
+    base_df: pd.DataFrame,
+    heuristic_df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+) -> np.ndarray:
+    columns = evaluated_columns()
+    scales = coordinate_scales(columns)
+    disagreement = (
+        base_df[columns].head(frames).to_numpy(dtype=np.float32)
+        - heuristic_df[columns].head(frames).to_numpy(dtype=np.float32)
+    ) / scales
+    pairs = disagreement.reshape(frames, -1, 2)
+    distance = np.linalg.norm(pairs, axis=2)
+    summary = np.stack(
+        [
+            distance.mean(axis=0),
+            distance.max(axis=0),
+            distance[-1],
+        ],
+        axis=1,
+    )
+    return summary.reshape(-1).astype(np.float32)
+
+
 def build_feature_vector(
     input_df: pd.DataFrame,
     base_df: pd.DataFrame,
     history_frames: int,
     frames: int = PREDICT_FRAMES,
+    feature_mode: str = "standard",
+    heuristic_df: pd.DataFrame | None = None,
 ) -> np.ndarray:
-    return np.concatenate(
-        [
-            normalized_history(input_df, history_frames),
-            normalized_future(base_df, frames),
-        ]
-    ).astype(np.float32)
+    if feature_mode not in RESIDUAL_FEATURE_MODES:
+        raise ValueError(f"Unknown residual feature mode: {feature_mode}")
+
+    values = [
+        normalized_history(input_df, history_frames),
+        normalized_future(base_df, frames),
+    ]
+    if feature_mode == "motion_context":
+        if heuristic_df is None:
+            raise ValueError("motion_context features require heuristic predictions.")
+        values.extend(
+            [
+                normalized_prediction_disagreement(base_df, heuristic_df, frames),
+                recent_velocity(input_df),
+                recent_acceleration(input_df),
+                disagreement_summary(base_df, heuristic_df, frames),
+            ]
+        )
+    return np.concatenate(values).astype(np.float32)
 
 
 def build_residual_vector(
@@ -134,6 +211,16 @@ def generate_base_predictions(
     return read_tracking_frames(output_dir)
 
 
+def generate_heuristic_predictions(
+    input_dir: Path,
+    output_dir: Path,
+    config: PredictionConfig,
+    frames: int = PREDICT_FRAMES,
+) -> dict[str, pd.DataFrame]:
+    generate_submission(input_dir, output_dir, frames, config, verbose=False)
+    return read_tracking_frames(output_dir)
+
+
 def build_residual_dataset(
     input_dir: Path,
     base_dir: Path,
@@ -141,12 +228,15 @@ def build_residual_dataset(
     history_frames: int,
     target_columns: list[str] | None = None,
     frames: int = PREDICT_FRAMES,
+    feature_mode: str = "standard",
+    heuristic_dir: Path | None = None,
 ) -> ResidualDataset:
     if target_columns is None:
         target_columns = evaluated_columns()
 
     input_frames = read_tracking_frames(input_dir)
     base_frames = read_tracking_frames(base_dir)
+    heuristic_frames = read_tracking_frames(heuristic_dir) if heuristic_dir is not None else None
     gt_frames = read_tracking_frames(gt_dir) if gt_dir is not None else None
     names = sorted(input_frames)
 
@@ -154,7 +244,14 @@ def build_residual_dataset(
     residuals = []
     for name in names:
         features.append(
-            build_feature_vector(input_frames[name], base_frames[name], history_frames, frames)
+            build_feature_vector(
+                input_frames[name],
+                base_frames[name],
+                history_frames,
+                frames,
+                feature_mode=feature_mode,
+                heuristic_df=heuristic_frames[name] if heuristic_frames is not None else None,
+            )
         )
         if gt_frames is not None:
             residuals.append(
@@ -436,6 +533,7 @@ def load_model(path: Path) -> tuple[ResidualMLP, int, float, dict[str, str]]:
         metadata["target_columns"] = ",".join(str(column) for column in loaded["target_columns"])
     else:
         metadata["target_columns"] = ",".join(evaluated_columns())
+    metadata.setdefault("residual_feature_mode", "standard")
     return (
         ResidualMLP.from_state_dict(state),
         int(loaded["history_frames"][0]),
