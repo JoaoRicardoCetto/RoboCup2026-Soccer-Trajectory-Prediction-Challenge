@@ -1,0 +1,48 @@
+# Baseline Solution
+
+This folder contains the first executable baseline for the RoboCup 2026 Soccer
+Trajectory Prediction challenge.
+
+The baseline reads every `.tracking.csv` file from an input directory and writes
+one matching prediction file with 30 future frames. It keeps the full tracking
+schema, predicts the evaluated left-team players and ball, and fills the
+remaining columns with coherent continuation values.
+
+## Generate A Submission
+
+```bash
+python solution/generate_submission.py --input test-data --output submission
+```
+
+## Validate The Submission
+
+```bash
+python example/validate_submission.py --input test-data --submit submission
+```
+
+Generate a local markdown report:
+
+```bash
+python solution/report_results.py --input test-data --submit submission --output .agent/challenge-results.md
+```
+
+Evaluate the bundled example split:
+
+```bash
+python solution/generate_submission.py --input example/test-data --output example/baseline-generated
+python solution/report_results.py --input example/test-data --submit example/baseline-generated --gt example/ground-truth
+```
+
+## Approach
+
+The current implementation is intentionally simple:
+
+- Estimate recent object velocities from tracking positions and velocity
+  columns.
+- Extrapolate player positions with damped motion.
+- Guide the ball toward the right-side goal because all target scenes end with
+  a `goal_l` event.
+- Use the latest `.event.csv` action to identify the likely left-side attacking
+  focus player and gently move that player toward the goal action.
+
+This is a starting point for model work, not a final competitive solution.
