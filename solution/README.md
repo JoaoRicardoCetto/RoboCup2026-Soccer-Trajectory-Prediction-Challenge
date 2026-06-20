@@ -102,7 +102,9 @@ Current recommended challenge submission after training on the extracted
 CYRUS/HELIOS scenes:
 
 ```bash
-python solution/generate_neural_ensemble_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output submission --models .agent/neural-residual-ball-motion-k10-b075-p078.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260621.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260622.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/generate_neural_ensemble_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ensemble-ball-motion-seeds20-21-22 --models .agent/neural-residual-ball-motion-k10-b075-p078.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260621.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260622.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/generate_torch_temporal_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-torch-temporal-ball-motion-k10 --model .agent/torch-temporal-ball-motion-k10.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/blend_submissions.py --inputs .agent/final-ensemble-ball-motion-seeds20-21-22 .agent/final-torch-temporal-ball-motion-k10 --weights 0.85 0.15 --output submission
 ```
 
 Train the current residual neural model:
@@ -160,10 +162,9 @@ Blend the current ensemble with the PyTorch temporal prediction for validation:
 python solution/blend_submissions.py --inputs .agent/cyrus-helios-split/validation/ensemble-ball-motion-seeds20-21-22 .agent/cyrus-helios-split/validation/torch-temporal-ball-motion-k10 --weights 0.85 0.15 --output .agent/cyrus-helios-split/validation/ensemble-plus-torch-temporal-w015
 ```
 
-This experiment is not the recommended submission yet. Promote it only if it
-beats the current primary residual ensemble on the original split (`2.4836`)
-and remains competitive on the offset2 split (`2.4366` for the tested 2-model
-ensemble).
+The promoted blend weight is `0.15` for the PyTorch temporal prediction. It
+improved the original split from `2.4836` to `2.4789` and the offset2 split
+from `2.4366` to `2.4287`.
 
 Catalog official RoboCup2D data archives before downloading large files:
 
