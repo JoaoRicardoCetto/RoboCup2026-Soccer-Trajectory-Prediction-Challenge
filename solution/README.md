@@ -62,6 +62,12 @@ Evaluate a leave-one-out nearest-template blend:
 python solution/run_template_experiment.py --input .agent/local-validation/input --gt .agent/local-validation/ground-truth --output .agent/template-experiments.md
 ```
 
+Generate a template-blended submission from a template library:
+
+```bash
+python solution/generate_template_submission.py --input .agent/local-validation/input --template-input .agent/local-validation/input --template-gt .agent/local-validation/ground-truth --output .agent/local-validation/template-submission --template-weight 0.25
+```
+
 ## Approach
 
 The current implementation is intentionally simple:

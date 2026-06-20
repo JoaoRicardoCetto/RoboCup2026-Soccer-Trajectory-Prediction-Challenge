@@ -52,14 +52,35 @@ def choose_template_names(
     return [nearest]
 
 
-def build_template_prediction(
+def choose_template_names_from_library(
     target_name: str,
+    target_df: pd.DataFrame,
+    template_input_frames: dict[str, pd.DataFrame],
+    exclude_matching_name: bool = True,
+) -> list[str]:
+    candidates = sorted(template_input_frames)
+    if exclude_matching_name:
+        candidates = [name for name in candidates if name != target_name]
+    if not candidates:
+        return []
+
+    target_feature = scene_feature(target_df)
+    nearest = min(
+        candidates,
+        key=lambda name: float(
+            np.linalg.norm(target_feature - scene_feature(template_input_frames[name]))
+        ),
+    )
+    return [nearest]
+
+
+def build_template_prediction_from_library(
+    target_input: pd.DataFrame,
     template_names: list[str],
-    input_frames: dict[str, pd.DataFrame],
-    gt_frames: dict[str, pd.DataFrame],
+    template_input_frames: dict[str, pd.DataFrame],
+    template_gt_frames: dict[str, pd.DataFrame],
     heuristic_df: pd.DataFrame,
 ) -> pd.DataFrame:
-    target_input = input_frames[target_name]
     output_df = heuristic_df.copy()
 
     if not template_names:
@@ -73,8 +94,8 @@ def build_template_prediction(
         dy = np.zeros(len(output_df), dtype=float)
 
         for template_name in template_names:
-            template_input = input_frames[template_name]
-            template_gt = gt_frames[template_name]
+            template_input = template_input_frames[template_name]
+            template_gt = template_gt_frames[template_name]
             template_x = float(template_input[f"{obj}_x"].iloc[-1])
             template_y = float(template_input[f"{obj}_y"].iloc[-1])
             dx += weight * (template_gt[f"{obj}_x"].to_numpy(dtype=float) - template_x)
@@ -84,6 +105,22 @@ def build_template_prediction(
         output_df[f"{obj}_y"] = target_y + dy
 
     return output_df
+
+
+def build_template_prediction(
+    target_name: str,
+    template_names: list[str],
+    input_frames: dict[str, pd.DataFrame],
+    gt_frames: dict[str, pd.DataFrame],
+    heuristic_df: pd.DataFrame,
+) -> pd.DataFrame:
+    return build_template_prediction_from_library(
+        target_input=input_frames[target_name],
+        template_names=template_names,
+        template_input_frames=input_frames,
+        template_gt_frames=gt_frames,
+        heuristic_df=heuristic_df,
+    )
 
 
 def blend_predictions(
@@ -98,6 +135,48 @@ def blend_predictions(
             + template_weight * template_df[column].to_numpy(dtype=float)
         )
     return output_df
+
+
+def generate_template_blend_submission(
+    input_dir: Path,
+    template_input_dir: Path,
+    template_gt_dir: Path,
+    output_dir: Path,
+    config: PredictionConfig,
+    template_weight: float,
+    leave_one_out: bool = True,
+    frames: int = PREDICT_FRAMES,
+    verbose: bool = True,
+) -> None:
+    input_frames = read_tracking_frames(input_dir)
+    template_input_frames = read_tracking_frames(template_input_dir)
+    template_gt_frames = read_tracking_frames(template_gt_dir)
+
+    with TemporaryDirectory() as temp_dir:
+        heuristic_dir = Path(temp_dir) / "heuristic"
+        generate_submission(input_dir, heuristic_dir, frames, config, verbose=False)
+        heuristic_frames = read_tracking_frames(heuristic_dir)
+
+        output_dir.mkdir(parents=True, exist_ok=True)
+        for target_name, heuristic_df in heuristic_frames.items():
+            template_names = choose_template_names_from_library(
+                target_name=target_name,
+                target_df=input_frames[target_name],
+                template_input_frames=template_input_frames,
+                exclude_matching_name=leave_one_out,
+            )
+            template_df = build_template_prediction_from_library(
+                target_input=input_frames[target_name],
+                template_names=template_names,
+                template_input_frames=template_input_frames,
+                template_gt_frames=template_gt_frames,
+                heuristic_df=heuristic_df,
+            )
+            output_df = blend_predictions(heuristic_df, template_df, template_weight)
+            output_path = output_dir / target_name
+            output_df.to_csv(output_path)
+            if verbose:
+                print(f"Wrote {output_path}")
 
 
 def evaluate_template_blend(
@@ -195,4 +274,3 @@ def build_template_report(
 
     lines.append("")
     return "\n".join(lines)
-
