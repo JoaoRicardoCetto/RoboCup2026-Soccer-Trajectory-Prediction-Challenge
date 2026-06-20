@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from stp_baseline.config import get_profile, profile_names
+from stp_baseline.neural_residual import (
+    build_residual_dataset,
+    generate_base_predictions,
+    load_model,
+    residuals_to_frames,
+    write_prediction_frames,
+)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Generate a residual-MLP submission on top of the template baseline."
+    )
+    parser.add_argument("--input", type=Path, required=True, help="Target input directory.")
+    parser.add_argument("--output", type=Path, required=True, help="Output submission directory.")
+    parser.add_argument("--model", type=Path, required=True, help="Trained .npz model path.")
+    parser.add_argument("--template-input", type=Path, required=True, help="Template input directory.")
+    parser.add_argument(
+        "--template-gt",
+        type=Path,
+        required=True,
+        help="Template ground-truth directory.",
+    )
+    parser.add_argument(
+        "--profile",
+        choices=profile_names(),
+        default="local_validation_tuned",
+        help="Base heuristic profile used before template blending.",
+    )
+    parser.add_argument("--template-weight", type=float, default=0.80)
+    parser.add_argument("--template-count", type=int, default=15)
+    parser.add_argument("--ball-template-weight", type=float, default=0.75)
+    parser.add_argument("--player-template-weight", type=float, default=0.80)
+    parser.add_argument(
+        "--alpha",
+        type=float,
+        help="Override residual blend strength stored in the model.",
+    )
+    parser.add_argument(
+        "--allow-self-template",
+        action="store_true",
+        help="Allow a target file to use a same-named template. Use only for debugging.",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    model, history_frames, stored_alpha, _ = load_model(args.model)
+    alpha = stored_alpha if args.alpha is None else args.alpha
+
+    with TemporaryDirectory() as temp_dir:
+        base_dir = Path(temp_dir) / "base"
+        generate_base_predictions(
+            input_dir=args.input,
+            template_input_dir=args.template_input,
+            template_gt_dir=args.template_gt,
+            output_dir=base_dir,
+            config=get_profile(args.profile),
+            template_weight=args.template_weight,
+            template_count=args.template_count,
+            ball_template_weight=args.ball_template_weight,
+            player_template_weight=args.player_template_weight,
+            leave_one_out=not args.allow_self_template,
+        )
+        dataset = build_residual_dataset(
+            input_dir=args.input,
+            base_dir=base_dir,
+            gt_dir=None,
+            history_frames=history_frames,
+        )
+        predicted_residuals = model.predict(dataset.features)
+        output_frames = residuals_to_frames(dataset, predicted_residuals, alpha)
+        write_prediction_frames(output_frames, args.output)
+
+
+if __name__ == "__main__":
+    main()
+

@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from stp_baseline.config import get_profile, profile_names
+from stp_baseline.neural_residual import (
+    build_neural_report,
+    build_residual_dataset,
+    evaluate_neural_predictions,
+    generate_base_predictions,
+    save_model,
+    train_residual_mlp,
+)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Train a NumPy residual MLP on top of the template baseline."
+    )
+    parser.add_argument("--train-input", type=Path, required=True, help="Training input directory.")
+    parser.add_argument("--train-gt", type=Path, required=True, help="Training ground-truth directory.")
+    parser.add_argument(
+        "--validation-input",
+        type=Path,
+        required=True,
+        help="Validation input directory.",
+    )
+    parser.add_argument(
+        "--validation-gt",
+        type=Path,
+        required=True,
+        help="Validation ground-truth directory.",
+    )
+    parser.add_argument("--model-output", type=Path, required=True, help="Output .npz model path.")
+    parser.add_argument("--report", type=Path, help="Optional markdown report path.")
+    parser.add_argument(
+        "--profile",
+        choices=profile_names(),
+        default="local_validation_tuned",
+        help="Base heuristic profile used before template blending.",
+    )
+    parser.add_argument("--template-weight", type=float, default=0.80)
+    parser.add_argument("--template-count", type=int, default=15)
+    parser.add_argument("--ball-template-weight", type=float, default=0.75)
+    parser.add_argument("--player-template-weight", type=float, default=0.80)
+    parser.add_argument("--history-frames", type=int, default=6)
+    parser.add_argument("--hidden-size", type=int, default=192)
+    parser.add_argument("--epochs", type=int, default=300)
+    parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--learning-rate", type=float, default=0.001)
+    parser.add_argument("--weight-decay", type=float, default=0.0001)
+    parser.add_argument("--seed", type=int, default=20260620)
+    parser.add_argument(
+        "--alphas",
+        default="0,0.05,0.10,0.15,0.20,0.25,0.30,0.40,0.50,0.75,1.0",
+        help="Comma-separated residual blend strengths to validate.",
+    )
+    return parser.parse_args()
+
+
+def parse_alphas(raw: str) -> list[float]:
+    return [float(value.strip()) for value in raw.split(",") if value.strip()]
+
+
+def main() -> None:
+    args = parse_args()
+    config = get_profile(args.profile)
+
+    with TemporaryDirectory() as temp_dir:
+        temp_path = Path(temp_dir)
+        train_base_dir = temp_path / "train-base"
+        validation_base_dir = temp_path / "validation-base"
+
+        generate_base_predictions(
+            input_dir=args.train_input,
+            template_input_dir=args.train_input,
+            template_gt_dir=args.train_gt,
+            output_dir=train_base_dir,
+            config=config,
+            template_weight=args.template_weight,
+            template_count=args.template_count,
+            ball_template_weight=args.ball_template_weight,
+            player_template_weight=args.player_template_weight,
+            leave_one_out=True,
+        )
+        generate_base_predictions(
+            input_dir=args.validation_input,
+            template_input_dir=args.train_input,
+            template_gt_dir=args.train_gt,
+            output_dir=validation_base_dir,
+            config=config,
+            template_weight=args.template_weight,
+            template_count=args.template_count,
+            ball_template_weight=args.ball_template_weight,
+            player_template_weight=args.player_template_weight,
+            leave_one_out=True,
+        )
+
+        train_dataset = build_residual_dataset(
+            input_dir=args.train_input,
+            base_dir=train_base_dir,
+            gt_dir=args.train_gt,
+            history_frames=args.history_frames,
+        )
+        validation_dataset = build_residual_dataset(
+            input_dir=args.validation_input,
+            base_dir=validation_base_dir,
+            gt_dir=args.validation_gt,
+            history_frames=args.history_frames,
+        )
+
+        model, history = train_residual_mlp(
+            train_features=train_dataset.features,
+            train_targets=train_dataset.residuals,
+            validation_features=validation_dataset.features,
+            validation_targets=validation_dataset.residuals,
+            hidden_size=args.hidden_size,
+            epochs=args.epochs,
+            batch_size=args.batch_size,
+            learning_rate=args.learning_rate,
+            weight_decay=args.weight_decay,
+            seed=args.seed,
+        )
+
+        predicted_validation_residuals = model.predict(validation_dataset.features)
+        evaluations = evaluate_neural_predictions(
+            validation_dataset,
+            predicted_validation_residuals,
+            args.validation_gt,
+            parse_alphas(args.alphas),
+        )
+        best = evaluations[0]
+        baseline = next(
+            result for result in evaluations if abs(result.alpha) < 1e-9
+        ).evaluation.overall_average_error
+
+        save_model(
+            model=model,
+            path=args.model_output,
+            history_frames=args.history_frames,
+            alpha=best.alpha,
+            metadata={
+                "template_weight": f"{args.template_weight}",
+                "template_count": f"{args.template_count}",
+                "ball_template_weight": f"{args.ball_template_weight}",
+                "player_template_weight": f"{args.player_template_weight}",
+                "validation_error": f"{best.evaluation.overall_average_error:.6f}",
+            },
+        )
+
+        report = build_neural_report(
+            baseline_error=baseline,
+            history=history,
+            evaluations=evaluations,
+            model_path=args.model_output,
+        )
+        print(report)
+
+        if args.report:
+            args.report.parent.mkdir(parents=True, exist_ok=True)
+            args.report.write_text(report, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
+

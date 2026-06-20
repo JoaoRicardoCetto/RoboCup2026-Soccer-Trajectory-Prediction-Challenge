@@ -1,0 +1,428 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+import pandas as pd
+
+from .config import PredictionConfig
+from .constants import BALL_X_LIMIT, BALL_Y_LIMIT, PLAYER_X_LIMIT, PLAYER_Y_LIMIT, PREDICT_FRAMES
+from .evaluation import EvaluationResult, compute_scene_score, read_tracking_frames
+from .schema import evaluated_columns
+from .templates import generate_template_blend_submission
+
+
+@dataclass(frozen=True)
+class ResidualDataset:
+    names: list[str]
+    features: np.ndarray
+    residuals: np.ndarray | None
+    base_frames: dict[str, pd.DataFrame]
+
+
+@dataclass(frozen=True)
+class TrainingHistory:
+    train_loss: list[float]
+    validation_loss: list[float]
+    best_epoch: int
+
+
+@dataclass(frozen=True)
+class NeuralEvaluation:
+    alpha: float
+    evaluation: EvaluationResult
+
+
+def coordinate_scales() -> np.ndarray:
+    scales = []
+    for column in evaluated_columns():
+        if column.endswith("_x"):
+            scales.append(BALL_X_LIMIT if column.startswith("b_") else PLAYER_X_LIMIT)
+        else:
+            scales.append(BALL_Y_LIMIT if column.startswith("b_") else PLAYER_Y_LIMIT)
+    return np.array(scales, dtype=np.float32)
+
+
+def future_scales(frames: int = PREDICT_FRAMES) -> np.ndarray:
+    return np.tile(coordinate_scales(), frames).astype(np.float32)
+
+
+def normalized_history(input_df: pd.DataFrame, history_frames: int) -> np.ndarray:
+    columns = evaluated_columns()
+    scales = coordinate_scales()
+    history = input_df[columns].tail(history_frames).to_numpy(dtype=np.float32)
+
+    if len(history) < history_frames:
+        first_row = history[:1]
+        pad = np.repeat(first_row, history_frames - len(history), axis=0)
+        history = np.vstack([pad, history])
+
+    return (history / scales).reshape(-1)
+
+
+def normalized_future(df: pd.DataFrame, frames: int = PREDICT_FRAMES) -> np.ndarray:
+    columns = evaluated_columns()
+    values = df[columns].head(frames).to_numpy(dtype=np.float32)
+    return (values / coordinate_scales()).reshape(-1)
+
+
+def build_feature_vector(
+    input_df: pd.DataFrame,
+    base_df: pd.DataFrame,
+    history_frames: int,
+    frames: int = PREDICT_FRAMES,
+) -> np.ndarray:
+    return np.concatenate(
+        [
+            normalized_history(input_df, history_frames),
+            normalized_future(base_df, frames),
+        ]
+    ).astype(np.float32)
+
+
+def build_residual_vector(
+    gt_df: pd.DataFrame,
+    base_df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+) -> np.ndarray:
+    columns = evaluated_columns()
+    gt_values = gt_df[columns].head(frames).to_numpy(dtype=np.float32)
+    base_values = base_df[columns].head(frames).to_numpy(dtype=np.float32)
+    return ((gt_values - base_values) / coordinate_scales()).reshape(-1).astype(np.float32)
+
+
+def generate_base_predictions(
+    input_dir: Path,
+    template_input_dir: Path,
+    template_gt_dir: Path,
+    output_dir: Path,
+    config: PredictionConfig,
+    template_weight: float,
+    template_count: int,
+    ball_template_weight: float,
+    player_template_weight: float,
+    leave_one_out: bool,
+    frames: int = PREDICT_FRAMES,
+) -> dict[str, pd.DataFrame]:
+    generate_template_blend_submission(
+        input_dir=input_dir,
+        template_input_dir=template_input_dir,
+        template_gt_dir=template_gt_dir,
+        output_dir=output_dir,
+        config=config,
+        template_weight=template_weight,
+        template_count=template_count,
+        ball_template_weight=ball_template_weight,
+        player_template_weight=player_template_weight,
+        leave_one_out=leave_one_out,
+        frames=frames,
+        verbose=False,
+    )
+    return read_tracking_frames(output_dir)
+
+
+def build_residual_dataset(
+    input_dir: Path,
+    base_dir: Path,
+    gt_dir: Path | None,
+    history_frames: int,
+    frames: int = PREDICT_FRAMES,
+) -> ResidualDataset:
+    input_frames = read_tracking_frames(input_dir)
+    base_frames = read_tracking_frames(base_dir)
+    gt_frames = read_tracking_frames(gt_dir) if gt_dir is not None else None
+    names = sorted(input_frames)
+
+    features = []
+    residuals = []
+    for name in names:
+        features.append(
+            build_feature_vector(input_frames[name], base_frames[name], history_frames, frames)
+        )
+        if gt_frames is not None:
+            residuals.append(build_residual_vector(gt_frames[name], base_frames[name], frames))
+
+    residual_array = np.vstack(residuals).astype(np.float32) if residuals else None
+    return ResidualDataset(
+        names=names,
+        features=np.vstack(features).astype(np.float32),
+        residuals=residual_array,
+        base_frames=base_frames,
+    )
+
+
+class ResidualMLP:
+    def __init__(
+        self,
+        input_size: int,
+        hidden_size: int,
+        output_size: int,
+        rng: np.random.Generator,
+    ) -> None:
+        self.input_mean = np.zeros(input_size, dtype=np.float32)
+        self.input_std = np.ones(input_size, dtype=np.float32)
+        self.w1 = (rng.normal(0.0, np.sqrt(2.0 / input_size), (input_size, hidden_size))).astype(
+            np.float32
+        )
+        self.b1 = np.zeros(hidden_size, dtype=np.float32)
+        self.w2 = (rng.normal(0.0, np.sqrt(2.0 / hidden_size), (hidden_size, output_size))).astype(
+            np.float32
+        )
+        self.b2 = np.zeros(output_size, dtype=np.float32)
+
+    def fit_standardizer(self, features: np.ndarray) -> None:
+        self.input_mean = features.mean(axis=0).astype(np.float32)
+        std = features.std(axis=0).astype(np.float32)
+        self.input_std = np.where(std < 1e-6, 1.0, std).astype(np.float32)
+
+    def normalize(self, features: np.ndarray) -> np.ndarray:
+        return ((features - self.input_mean) / self.input_std).astype(np.float32)
+
+    def forward(self, normalized_features: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        hidden_pre = normalized_features @ self.w1 + self.b1
+        hidden = np.tanh(hidden_pre)
+        output = hidden @ self.w2 + self.b2
+        return hidden, output
+
+    def predict(self, features: np.ndarray) -> np.ndarray:
+        _, output = self.forward(self.normalize(features))
+        return output.astype(np.float32)
+
+    def state_dict(self) -> dict[str, np.ndarray]:
+        return {
+            "input_mean": self.input_mean,
+            "input_std": self.input_std,
+            "w1": self.w1,
+            "b1": self.b1,
+            "w2": self.w2,
+            "b2": self.b2,
+        }
+
+    @classmethod
+    def from_state_dict(cls, state: dict[str, np.ndarray]) -> "ResidualMLP":
+        model = cls.__new__(cls)
+        model.input_mean = state["input_mean"].astype(np.float32)
+        model.input_std = state["input_std"].astype(np.float32)
+        model.w1 = state["w1"].astype(np.float32)
+        model.b1 = state["b1"].astype(np.float32)
+        model.w2 = state["w2"].astype(np.float32)
+        model.b2 = state["b2"].astype(np.float32)
+        return model
+
+
+def mse_loss(prediction: np.ndarray, target: np.ndarray) -> float:
+    return float(np.mean((prediction - target) ** 2))
+
+
+def train_residual_mlp(
+    train_features: np.ndarray,
+    train_targets: np.ndarray,
+    validation_features: np.ndarray,
+    validation_targets: np.ndarray,
+    hidden_size: int,
+    epochs: int,
+    batch_size: int,
+    learning_rate: float,
+    weight_decay: float,
+    seed: int,
+) -> tuple[ResidualMLP, TrainingHistory]:
+    rng = np.random.default_rng(seed)
+    model = ResidualMLP(
+        input_size=train_features.shape[1],
+        hidden_size=hidden_size,
+        output_size=train_targets.shape[1],
+        rng=rng,
+    )
+    model.fit_standardizer(train_features)
+
+    x_train = model.normalize(train_features)
+    x_validation = model.normalize(validation_features)
+
+    params = [model.w1, model.b1, model.w2, model.b2]
+    first_moments = [np.zeros_like(param) for param in params]
+    second_moments = [np.zeros_like(param) for param in params]
+    beta1 = 0.9
+    beta2 = 0.999
+    epsilon = 1e-8
+    step = 0
+    best_validation_loss = float("inf")
+    best_state = model.state_dict()
+    best_epoch = 0
+    train_losses: list[float] = []
+    validation_losses: list[float] = []
+
+    for epoch in range(1, epochs + 1):
+        order = rng.permutation(len(x_train))
+        for start in range(0, len(order), batch_size):
+            batch_indices = order[start : start + batch_size]
+            x_batch = x_train[batch_indices]
+            y_batch = train_targets[batch_indices]
+
+            hidden, prediction = model.forward(x_batch)
+            error = (prediction - y_batch) * (2.0 / y_batch.size)
+
+            grad_w2 = hidden.T @ error + weight_decay * model.w2
+            grad_b2 = error.sum(axis=0)
+            grad_hidden = (error @ model.w2.T) * (1.0 - hidden**2)
+            grad_w1 = x_batch.T @ grad_hidden + weight_decay * model.w1
+            grad_b1 = grad_hidden.sum(axis=0)
+            grads = [grad_w1, grad_b1, grad_w2, grad_b2]
+
+            step += 1
+            for idx, (param, grad) in enumerate(zip(params, grads)):
+                first_moments[idx] = beta1 * first_moments[idx] + (1.0 - beta1) * grad
+                second_moments[idx] = beta2 * second_moments[idx] + (1.0 - beta2) * (grad**2)
+                first_hat = first_moments[idx] / (1.0 - beta1**step)
+                second_hat = second_moments[idx] / (1.0 - beta2**step)
+                param -= learning_rate * first_hat / (np.sqrt(second_hat) + epsilon)
+
+        train_prediction = model.forward(x_train)[1]
+        validation_prediction = model.forward(x_validation)[1]
+        train_loss = mse_loss(train_prediction, train_targets)
+        validation_loss = mse_loss(validation_prediction, validation_targets)
+        train_losses.append(train_loss)
+        validation_losses.append(validation_loss)
+
+        if validation_loss < best_validation_loss:
+            best_validation_loss = validation_loss
+            best_state = {key: value.copy() for key, value in model.state_dict().items()}
+            best_epoch = epoch
+
+    return ResidualMLP.from_state_dict(best_state), TrainingHistory(
+        train_loss=train_losses,
+        validation_loss=validation_losses,
+        best_epoch=best_epoch,
+    )
+
+
+def residuals_to_frames(
+    dataset: ResidualDataset,
+    predicted_residuals: np.ndarray,
+    alpha: float,
+    frames: int = PREDICT_FRAMES,
+) -> dict[str, pd.DataFrame]:
+    columns = evaluated_columns()
+    scales = future_scales(frames)
+    outputs: dict[str, pd.DataFrame] = {}
+
+    for row_idx, name in enumerate(dataset.names):
+        base_df = dataset.base_frames[name].copy()
+        correction = (predicted_residuals[row_idx] * scales * alpha).reshape(frames, len(columns))
+        values = base_df[columns].head(frames).to_numpy(dtype=np.float32) + correction
+
+        for column_idx, column in enumerate(columns):
+            limit = BALL_X_LIMIT if column.startswith("b_") and column.endswith("_x") else None
+            if column.startswith("b_") and column.endswith("_y"):
+                limit = BALL_Y_LIMIT
+            if not column.startswith("b_") and column.endswith("_x"):
+                limit = PLAYER_X_LIMIT
+            if not column.startswith("b_") and column.endswith("_y"):
+                limit = PLAYER_Y_LIMIT
+            if limit is not None:
+                values[:, column_idx] = np.clip(values[:, column_idx], -limit, limit)
+            base_df[column] = np.round(values[:, column_idx], 4)
+
+        outputs[name] = base_df
+
+    return outputs
+
+
+def evaluate_neural_predictions(
+    dataset: ResidualDataset,
+    predicted_residuals: np.ndarray,
+    gt_dir: Path,
+    alphas: list[float],
+    frames: int = PREDICT_FRAMES,
+) -> list[NeuralEvaluation]:
+    gt_frames = read_tracking_frames(gt_dir)
+    results = []
+    for alpha in alphas:
+        prediction_frames = residuals_to_frames(dataset, predicted_residuals, alpha, frames)
+        scores = [
+            compute_scene_score(name, prediction_frames[name], gt_frames[name])
+            for name in dataset.names
+        ]
+        results.append(NeuralEvaluation(alpha=alpha, evaluation=EvaluationResult(scores=scores)))
+    return sorted(
+        results,
+        key=lambda result: result.evaluation.overall_average_error
+        if result.evaluation.overall_average_error is not None
+        else float("inf"),
+    )
+
+
+def write_prediction_frames(frames_by_name: dict[str, pd.DataFrame], output_dir: Path) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for name, frame in frames_by_name.items():
+        frame.to_csv(output_dir / name)
+
+
+def save_model(
+    model: ResidualMLP,
+    path: Path,
+    history_frames: int,
+    alpha: float,
+    metadata: dict[str, str],
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        path,
+        **model.state_dict(),
+        history_frames=np.array([history_frames], dtype=np.int32),
+        alpha=np.array([alpha], dtype=np.float32),
+        metadata_keys=np.array(list(metadata.keys())),
+        metadata_values=np.array(list(metadata.values())),
+    )
+
+
+def load_model(path: Path) -> tuple[ResidualMLP, int, float, dict[str, str]]:
+    loaded = np.load(path, allow_pickle=False)
+    state = {
+        "input_mean": loaded["input_mean"],
+        "input_std": loaded["input_std"],
+        "w1": loaded["w1"],
+        "b1": loaded["b1"],
+        "w2": loaded["w2"],
+        "b2": loaded["b2"],
+    }
+    metadata = {
+        str(key): str(value)
+        for key, value in zip(loaded["metadata_keys"], loaded["metadata_values"])
+    }
+    return (
+        ResidualMLP.from_state_dict(state),
+        int(loaded["history_frames"][0]),
+        float(loaded["alpha"][0]),
+        metadata,
+    )
+
+
+def build_neural_report(
+    baseline_error: float,
+    history: TrainingHistory,
+    evaluations: list[NeuralEvaluation],
+    model_path: Path,
+) -> str:
+    lines = [
+        "# Neural Residual Experiment Report",
+        "",
+        f"- Model path: `{model_path}`",
+        f"- Baseline validation error: `{baseline_error:.4f}`",
+        f"- Best validation-loss epoch: `{history.best_epoch}`",
+        f"- Final train loss: `{history.train_loss[-1]:.6f}`",
+        f"- Final validation loss: `{history.validation_loss[-1]:.6f}`",
+        "",
+        "| Alpha | Overall Average Error | Endpoint Error |",
+        "| ---: | ---: | ---: |",
+    ]
+    for result in evaluations:
+        endpoint_error = float(np.mean([score.endpoint_error for score in result.evaluation.scores]))
+        lines.append(
+            f"| {result.alpha:.2f} | {result.evaluation.overall_average_error:.4f} | "
+            f"{endpoint_error:.4f} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
