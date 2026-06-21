@@ -107,7 +107,9 @@ python solution/generate_torch_temporal_submission.py --input test-data --templa
 python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-motion-context-k10-b075-p078 --model .agent/neural-residual-motion-context-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/blend_submissions.py --inputs .agent/final-ensemble-ball-motion-seeds20-21-22 .agent/final-torch-temporal-ball-motion-k10 .agent/final-motion-context-k10-b075-p078 --weights 0.527 0.093 0.38 --output .agent/final-before-ball-context
 python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-context-k10-b075-p078 --model .agent/neural-residual-ball-context-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
-python solution/blend_submission_groups.py --base .agent/final-before-ball-context --candidate .agent/final-ball-context-k10-b075-p078 --output submission --group ball:b:0.15 --group attacking_support:l7,l8,l9,l10,l11:0.25 --group mid_support:l2,l4,l5:0.25 --group stable_low_error:l1,l3,l6:0.10 --default-weight 0
+python solution/blend_submission_groups.py --base .agent/final-before-ball-context --candidate .agent/final-ball-context-k10-b075-p078 --output .agent/final-before-torch-mlp --group ball:b:0.15 --group attacking_support:l7,l8,l9,l10,l11:0.25 --group mid_support:l2,l4,l5:0.25 --group stable_low_error:l1,l3,l6:0.10 --default-weight 0
+python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-torch-residual-mlp-ball-context-h256-l3 --model .agent/torch-residual-mlp-ball-context-h256-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/blend_submissions.py --inputs .agent/final-before-torch-mlp .agent/final-torch-residual-mlp-ball-context-h256-l3 --weights 0.70 0.30 --output submission
 ```
 
 Train the current residual neural model:
@@ -144,6 +146,13 @@ Train a context model from precomputed base and heuristic predictions:
 
 ```bash
 python solution/train_neural_residual_from_base.py --train-input .agent/cyrus-helios-split/train/input --train-base .agent/cyrus-helios-split/train/template-ball-motion-k10-b075-p078 --train-gt .agent/cyrus-helios-split/train/ground-truth --train-heuristic .agent/cyrus-helios-split/train/heuristic-submission --validation-input .agent/cyrus-helios-split/validation/input --validation-base .agent/cyrus-helios-split/validation/template-ball-motion-k10-b075-p078 --validation-gt .agent/cyrus-helios-split/validation/ground-truth --validation-heuristic .agent/cyrus-helios-split/validation/heuristic-submission --model-output .agent/neural-residual-ball-context-k10-b075-p078.npz --report .agent/neural-residual-ball-context-k10-b075-p078-report.md --residual-feature-mode ball_context --hidden-size 192 --epochs 300 --patience 40 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001 --history-frames 6
+```
+
+Train the PyTorch deep residual MLP candidate with the same ball-context
+features and a field-distance loss:
+
+```bash
+python solution/train_torch_residual_mlp_from_base.py --train-input .agent/cyrus-helios-split/train/input --train-base .agent/cyrus-helios-split/train/template-ball-motion-k10-b075-p078 --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-base .agent/cyrus-helios-split/validation/template-ball-motion-k10-b075-p078 --validation-gt .agent/cyrus-helios-split/validation/ground-truth --train-heuristic .agent/cyrus-helios-split/train/heuristic-submission --validation-heuristic .agent/cyrus-helios-split/validation/heuristic-submission --residual-feature-mode ball_context --model-output .agent/torch-residual-mlp-ball-context-h256-l3.pt --report .agent/torch-residual-mlp-ball-context-h256-l3-report.md --history-frames 6 --hidden-size 256 --num-layers 3 --dropout 0.10 --residual-scale 0.18 --epochs 600 --batch-size 64 --learning-rate 0.0007 --weight-decay 0.0002 --endpoint-weight 0.10 --mse-weight 0.02 --patience 60
 ```
 
 Generate validation predictions with the combined residual models:
@@ -221,8 +230,9 @@ ensemble reached only `2.4792`, so the single temporal checkpoint remains the
 recommended blend component.
 
 The current promoted submission adds a grouped ball-context residual correction
-on top of the motion-context blend. The final promoted validation results are
-`2.4507` on the original split and `2.3992` on the offset2 split.
+on top of the motion-context blend, then blends in the PyTorch deep residual MLP
+with weight `0.30`. The final promoted validation results are `2.4198` on the
+original split and `2.3905` on the offset2 split.
 
 Additional motion-context seeds were tested. Seed `20260622` improved the
 original split blend to `2.4414`, but did not generalize on offset2, where the
@@ -268,6 +278,8 @@ The current implementation is intentionally simple:
   acceleration features.
 - Train an optional ball-context residual model that adds ball-specific motion,
   future path, goal-approach, and template/heuristic disagreement summaries.
+- Train an optional PyTorch deep residual MLP on the same engineered features
+  with a field-distance loss closer to the official metric.
 - Use reproducible blend sweep reports to tune global and ball/player-specific
   component weights.
 - Catalog official RoboCup2D data archives so larger template libraries can be
