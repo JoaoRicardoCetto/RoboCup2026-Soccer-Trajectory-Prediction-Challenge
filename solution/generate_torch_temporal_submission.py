@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from stp_baseline.config import get_profile, profile_names
 from stp_baseline.neural_residual import generate_base_predictions, write_prediction_frames
+from stp_baseline.schema import evaluated_columns
 from stp_baseline.templates import template_feature_modes
 from stp_baseline.torch_temporal import (
     PyTorchRequiredError,
@@ -25,8 +26,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--input", type=Path, required=True, help="Target input directory.")
     parser.add_argument("--output", type=Path, required=True, help="Output submission directory.")
     parser.add_argument("--model", type=Path, required=True, help="Trained .pt checkpoint path.")
-    parser.add_argument("--template-input", type=Path, required=True, help="Template input directory.")
-    parser.add_argument("--template-gt", type=Path, required=True, help="Template ground-truth directory.")
+    parser.add_argument("--base-dir", type=Path, help="Optional precomputed base prediction directory.")
+    parser.add_argument("--template-input", type=Path, help="Template input directory.")
+    parser.add_argument("--template-gt", type=Path, help="Template ground-truth directory.")
     parser.add_argument(
         "--profile",
         choices=profile_names(),
@@ -53,6 +55,29 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def ensure_base_dir(args: argparse.Namespace, temp_path: Path) -> Path:
+    if args.base_dir is not None:
+        return args.base_dir
+    if args.template_input is None or args.template_gt is None:
+        raise ValueError("--template-input and --template-gt are required when --base-dir is omitted.")
+
+    base_dir = temp_path / "base"
+    generate_base_predictions(
+        input_dir=args.input,
+        template_input_dir=args.template_input,
+        template_gt_dir=args.template_gt,
+        output_dir=base_dir,
+        config=get_profile(args.profile),
+        template_weight=args.template_weight,
+        template_count=args.template_count,
+        ball_template_weight=args.ball_template_weight,
+        player_template_weight=args.player_template_weight,
+        template_feature_mode=args.template_feature_mode,
+        leave_one_out=not args.allow_self_template,
+    )
+    return base_dir
+
+
 def main() -> None:
     args = parse_args()
     import_torch()
@@ -60,27 +85,22 @@ def main() -> None:
     model, checkpoint, device_name = load_temporal_checkpoint(args.model, args.device)
     history_frames = int(checkpoint["history_frames"])
     alpha = float(checkpoint["alpha"] if args.alpha is None else args.alpha)
+    target_columns = [
+        str(column)
+        for column in checkpoint.get(
+            "target_columns",
+            checkpoint.get("columns", evaluated_columns()),
+        )
+    ]
 
     with TemporaryDirectory() as temp_dir:
-        base_dir = Path(temp_dir) / "base"
-        generate_base_predictions(
-            input_dir=args.input,
-            template_input_dir=args.template_input,
-            template_gt_dir=args.template_gt,
-            output_dir=base_dir,
-            config=get_profile(args.profile),
-            template_weight=args.template_weight,
-            template_count=args.template_count,
-            ball_template_weight=args.ball_template_weight,
-            player_template_weight=args.player_template_weight,
-            template_feature_mode=args.template_feature_mode,
-            leave_one_out=not args.allow_self_template,
-        )
+        base_dir = ensure_base_dir(args, Path(temp_dir))
         dataset = build_temporal_dataset(
             input_dir=args.input,
             base_dir=base_dir,
             gt_dir=None,
             history_frames=history_frames,
+            target_columns=target_columns,
         )
         predictions = predict_temporal_residuals(model, dataset, device_name)
         frames = temporal_residuals_to_frames(dataset, predictions, alpha)
@@ -90,6 +110,6 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except PyTorchRequiredError as exc:
+    except (PyTorchRequiredError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

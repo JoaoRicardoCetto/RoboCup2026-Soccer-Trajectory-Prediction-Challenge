@@ -36,6 +36,8 @@ class TemporalDataset:
     base_future: np.ndarray
     residuals: np.ndarray | None
     base_frames: dict[str, pd.DataFrame]
+    history_columns: list[str]
+    target_columns: list[str]
 
 
 @dataclass(frozen=True)
@@ -45,8 +47,12 @@ class TorchTrainingHistory:
     best_epoch: int
 
 
-def normalized_history_sequence(input_df: pd.DataFrame, history_frames: int) -> np.ndarray:
-    columns = evaluated_columns()
+def normalized_history_sequence(
+    input_df: pd.DataFrame,
+    history_frames: int,
+    history_columns: list[str] | None = None,
+) -> np.ndarray:
+    columns = evaluated_columns() if history_columns is None else history_columns
     scales = coordinate_scales(columns)
     history = input_df[columns].tail(history_frames).to_numpy(dtype=np.float32)
 
@@ -58,8 +64,12 @@ def normalized_history_sequence(input_df: pd.DataFrame, history_frames: int) -> 
     return (history / scales).astype(np.float32)
 
 
-def normalized_future_sequence(df: pd.DataFrame, frames: int = PREDICT_FRAMES) -> np.ndarray:
-    columns = evaluated_columns()
+def normalized_future_sequence(
+    df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+    target_columns: list[str] | None = None,
+) -> np.ndarray:
+    columns = evaluated_columns() if target_columns is None else target_columns
     return (df[columns].head(frames).to_numpy(dtype=np.float32) / coordinate_scales(columns)).astype(
         np.float32
     )
@@ -69,8 +79,9 @@ def residual_sequence(
     gt_df: pd.DataFrame,
     base_df: pd.DataFrame,
     frames: int = PREDICT_FRAMES,
+    target_columns: list[str] | None = None,
 ) -> np.ndarray:
-    columns = evaluated_columns()
+    columns = evaluated_columns() if target_columns is None else target_columns
     scales = coordinate_scales(columns)
     gt_values = gt_df[columns].head(frames).to_numpy(dtype=np.float32)
     base_values = base_df[columns].head(frames).to_numpy(dtype=np.float32)
@@ -82,21 +93,31 @@ def build_temporal_dataset(
     base_dir: Path,
     gt_dir: Path | None,
     history_frames: int,
+    target_columns: list[str] | None = None,
+    history_columns: list[str] | None = None,
     frames: int = PREDICT_FRAMES,
 ) -> TemporalDataset:
     input_frames = read_tracking_frames(input_dir)
     base_frames = read_tracking_frames(base_dir)
     gt_frames = read_tracking_frames(gt_dir) if gt_dir is not None else None
     names = sorted(input_frames)
+    resolved_target_columns = evaluated_columns() if target_columns is None else target_columns
+    resolved_history_columns = evaluated_columns() if history_columns is None else history_columns
 
     history = []
     base_future = []
     residuals = []
     for name in names:
-        history.append(normalized_history_sequence(input_frames[name], history_frames))
-        base_future.append(normalized_future_sequence(base_frames[name], frames))
+        history.append(
+            normalized_history_sequence(input_frames[name], history_frames, resolved_history_columns)
+        )
+        base_future.append(
+            normalized_future_sequence(base_frames[name], frames, resolved_target_columns)
+        )
         if gt_frames is not None:
-            residuals.append(residual_sequence(gt_frames[name], base_frames[name], frames))
+            residuals.append(
+                residual_sequence(gt_frames[name], base_frames[name], frames, resolved_target_columns)
+            )
 
     residual_array = np.stack(residuals).astype(np.float32) if residuals else None
     return TemporalDataset(
@@ -105,27 +126,29 @@ def build_temporal_dataset(
         base_future=np.stack(base_future).astype(np.float32),
         residuals=residual_array,
         base_frames=base_frames,
+        history_columns=resolved_history_columns,
+        target_columns=resolved_target_columns,
     )
 
 
-def make_temporal_model(input_size: int, hidden_size: int, dropout: float):
+def make_temporal_model(history_size: int, target_size: int, hidden_size: int, dropout: float):
     torch, nn, _, _ = import_torch()
 
     class TemporalResidualModel(nn.Module):
         def __init__(self) -> None:
             super().__init__()
             self.encoder = nn.GRU(
-                input_size=input_size,
+                input_size=history_size,
                 hidden_size=hidden_size,
                 batch_first=True,
             )
             self.decoder = nn.Sequential(
-                nn.Linear(input_size + hidden_size + 1, hidden_size),
+                nn.Linear(target_size + hidden_size + 1, hidden_size),
                 nn.ReLU(),
                 nn.Dropout(dropout),
                 nn.Linear(hidden_size, hidden_size),
                 nn.ReLU(),
-                nn.Linear(hidden_size, input_size),
+                nn.Linear(hidden_size, target_size),
             )
 
         def forward(self, history, base_future):
@@ -147,6 +170,36 @@ def make_temporal_model(input_size: int, hidden_size: int, dropout: float):
     return TemporalResidualModel()
 
 
+def temporal_field_residual_loss(
+    prediction,
+    target,
+    target_columns: list[str],
+    endpoint_weight: float,
+    mse_weight: float,
+    frame_weights=None,
+):
+    scale = coordinate_scales(target_columns).astype(np.float32)
+    torch, _, _, _ = import_torch()
+    scale_tensor = torch.from_numpy(scale).to(prediction.device).reshape(1, 1, -1)
+    pair_count = len(target_columns) // 2
+    prediction_pairs = prediction.reshape(-1, PREDICT_FRAMES, pair_count, 2)
+    target_pairs = target.reshape(-1, PREDICT_FRAMES, pair_count, 2)
+    scale_pairs = scale_tensor.reshape(1, 1, pair_count, 2)
+    scaled_error = (prediction_pairs - target_pairs) * scale_pairs
+    distances = (scaled_error.pow(2).sum(dim=-1) + 1e-12).sqrt()
+    if frame_weights is None:
+        loss = distances.mean()
+    else:
+        weights = frame_weights.reshape(1, PREDICT_FRAMES, 1)
+        per_sample = (distances * weights).sum(dim=(1, 2))
+        loss = (per_sample / weights.sum().clamp_min(1e-12) / pair_count).mean()
+    if endpoint_weight > 0:
+        loss = loss + endpoint_weight * distances[:, -1].mean()
+    if mse_weight > 0:
+        loss = loss + mse_weight * (prediction - target).pow(2).mean()
+    return loss
+
+
 def train_temporal_model(
     train_dataset: TemporalDataset,
     validation_dataset: TemporalDataset,
@@ -156,6 +209,10 @@ def train_temporal_model(
     batch_size: int,
     learning_rate: float,
     weight_decay: float,
+    endpoint_weight: float,
+    mse_weight: float,
+    frame_weights: np.ndarray | None,
+    patience: int,
     seed: int,
     device_name: str,
 ):
@@ -166,12 +223,18 @@ def train_temporal_model(
         device_name if device_name != "auto" else ("cuda" if torch.cuda.is_available() else "cpu")
     )
     model = make_temporal_model(
-        input_size=train_dataset.history.shape[-1],
+        history_size=train_dataset.history.shape[-1],
+        target_size=train_dataset.base_future.shape[-1],
         hidden_size=hidden_size,
         dropout=dropout,
     ).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
-    loss_fn = nn.MSELoss()
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1))
+    frame_weight_tensor = (
+        torch.from_numpy(frame_weights.astype(np.float32)).to(device)
+        if frame_weights is not None
+        else None
+    )
 
     train_tensors = TensorDataset(
         torch.from_numpy(train_dataset.history),
@@ -199,17 +262,34 @@ def train_temporal_model(
             target = target.to(device)
             optimizer.zero_grad(set_to_none=True)
             prediction = model(history, base_future)
-            loss = loss_fn(prediction, target)
+            loss = temporal_field_residual_loss(
+                prediction,
+                target,
+                train_dataset.target_columns,
+                endpoint_weight,
+                mse_weight,
+                frame_weight_tensor,
+            )
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
             total_loss += float(loss.detach().cpu()) * len(history)
             total_count += len(history)
+        scheduler.step()
 
         model.eval()
         with torch.no_grad():
             validation_prediction = model(validation_history, validation_base)
-            validation_loss = float(loss_fn(validation_prediction, validation_target).cpu())
+            validation_loss = float(
+                temporal_field_residual_loss(
+                    validation_prediction,
+                    validation_target,
+                    train_dataset.target_columns,
+                    endpoint_weight,
+                    mse_weight,
+                    frame_weight_tensor,
+                ).cpu()
+            )
 
         train_loss = total_loss / max(total_count, 1)
         train_losses.append(train_loss)
@@ -221,6 +301,8 @@ def train_temporal_model(
                 for key, value in model.state_dict().items()
             }
             best_epoch = epoch
+        elif patience > 0 and epoch - best_epoch >= patience:
+            break
 
     if best_state is not None:
         model.load_state_dict(best_state)
@@ -256,12 +338,12 @@ def temporal_residuals_to_frames(
             {
                 "names": dataset.names,
                 "base_frames": dataset.base_frames,
-                "target_columns": evaluated_columns(),
+                "target_columns": dataset.target_columns,
             },
         )(),
         predicted_residuals=predicted_residuals.reshape(len(dataset.names), -1),
         alpha=alpha,
-        target_columns=evaluated_columns(),
+        target_columns=dataset.target_columns,
         frames=frames,
     )
 
@@ -297,6 +379,8 @@ def save_temporal_checkpoint(
     hidden_size: int,
     dropout: float,
     alpha: float,
+    history_columns: list[str],
+    target_columns: list[str],
     device_name: str,
     metadata: dict[str, str],
 ) -> None:
@@ -311,7 +395,8 @@ def save_temporal_checkpoint(
             "alpha": alpha,
             "device": device_name,
             "metadata": metadata,
-            "columns": evaluated_columns(),
+            "history_columns": history_columns,
+            "target_columns": target_columns,
         },
         path,
     )
@@ -319,9 +404,12 @@ def save_temporal_checkpoint(
 
 def load_temporal_checkpoint(path: Path, device_name: str):
     torch, _, _, _ = import_torch()
-    checkpoint = torch.load(path, map_location="cpu")
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    history_columns = [str(column) for column in checkpoint.get("history_columns", evaluated_columns())]
+    target_columns = [str(column) for column in checkpoint.get("target_columns", evaluated_columns())]
     model = make_temporal_model(
-        input_size=len(checkpoint["columns"]),
+        history_size=len(history_columns),
+        target_size=len(target_columns),
         hidden_size=int(checkpoint["hidden_size"]),
         dropout=float(checkpoint["dropout"]),
     )
