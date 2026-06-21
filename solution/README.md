@@ -199,6 +199,12 @@ Compare sweep reports across deterministic splits:
 python solution/compare_blend_reports.py --report original=.agent/blend-sweep-motion-context-groups-original.md --report offset2=.agent/blend-sweep-motion-context-groups-offset2.md --output .agent/blend-sweep-motion-context-groups-comparison.md
 ```
 
+Blend a candidate into a submission with fixed object groups:
+
+```bash
+python solution/blend_submission_groups.py --base submission --candidate .agent/final-ball-context-k10-b075-p078 --output submission --group ball:b:0.15 --group attacking_support:l7,l8,l9,l10,l11:0.25 --group mid_support:l2,l4,l5:0.25 --group stable_low_error:l1,l3,l6:0.10 --default-weight 0
+```
+
 The ball/player grid improved only the original split, while offset2 still
 selected the global `0.38/0.38` motion-context weight. Keep the global weight
 until a grouped blend improves both deterministic splits.
