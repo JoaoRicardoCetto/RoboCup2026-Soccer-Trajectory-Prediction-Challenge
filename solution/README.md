@@ -121,7 +121,9 @@ python solution/blend_submission_groups.py --base .agent/final-before-role-attac
 python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-role-defense-low-error-h192-l3 --model .agent/torch-role-defense-low-error-h192-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/blend_submission_groups.py --base .agent/final-before-role-defense-low-error --candidate .agent/final-role-defense-low-error-h192-l3 --output .agent/final-before-ball-midframe-weighted --group defense_low_error:l2,l3,l4,l5,l6:0.10 --default-weight 0
 python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-regime-midframe-h224-l3 --model .agent/torch-ball-regime-midframe-h224-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
-python solution/blend_submission_groups.py --base .agent/final-before-ball-midframe-weighted --candidate .agent/final-ball-regime-midframe-h224-l3 --output submission --group ball:b:0.35 --default-weight 0
+python solution/blend_submission_groups.py --base .agent/final-before-ball-midframe-weighted --candidate .agent/final-ball-regime-midframe-h224-l3 --output .agent/final-before-ball-temporal-gru --group ball:b:0.35 --default-weight 0
+python solution/generate_torch_temporal_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-temporal-gru-h192-f30 --model .agent/torch-ball-temporal-gru-h192-f30.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/blend_submission_groups.py --base .agent/final-before-ball-temporal-gru --candidate .agent/final-ball-temporal-gru-h192-f30 --output submission --group ball:b:0.05 --default-weight 0
 ```
 
 Train the current residual neural model:
@@ -186,6 +188,13 @@ python -m pip install -r requirements-torch.txt
 python solution/train_torch_temporal_residual.py --train-input .agent/cyrus-helios-split/train/input --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/torch-temporal-ball-motion-k10.pt --report .agent/torch-temporal-ball-motion-k10-report.md --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78 --history-frames 8 --hidden-size 128 --dropout 0.10 --epochs 250 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001
 ```
 
+Train the current ball-only temporal GRU candidate from a precomputed template
+base:
+
+```bash
+python solution/train_torch_temporal_residual.py --train-input .agent/cyrus-helios-split/train/input --train-base .agent/cyrus-helios-split/train/template-ball-motion-k10-b075-p078 --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-base .agent/cyrus-helios-split/validation/template-ball-motion-k10-b075-p078 --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/torch-ball-temporal-gru-h192-f30.pt --report .agent/torch-ball-temporal-gru-h192-f30-report.md --target-columns b_x b_y --history-frames 30 --hidden-size 192 --dropout 0.12 --epochs 700 --batch-size 64 --learning-rate 0.0007 --weight-decay 0.0002 --endpoint-weight 0.08 --mse-weight 0.02 --frame-weight-ranges 11-20:2.0,21-30:1.10 --patience 80 --seed 20260630 --device cpu --alphas 0,0.10,0.20,0.30,0.40,0.50,0.65,0.75,0.85,0.95,1.05
+```
+
 Generate validation predictions with a trained PyTorch temporal residual model:
 
 ```bash
@@ -248,8 +257,10 @@ correction with ball weight `0.30`, and an attacking-support role residual
 correction with `l7-l11` weight `0.35`. A conservative defensive/low-error
 role residual is applied with `l2-l6` weight `0.10`, followed by a mid-frame
 weighted ball-regime residual at ball weight `0.35`. The final
-promoted validation results are `2.4034` on the original split and `2.3746` on
-the offset2 split.
+step adds a ball-only temporal GRU correction at ball weight `0.05`. The final
+promoted validation results are `2.4033` on the original split, `2.3744` on the
+offset2 split, and `2.6548` on the conservative offset4 top-stack gate at the
+same promoted temporal weight.
 
 Additional motion-context seeds were tested. Seed `20260622` improved the
 original split blend to `2.4414`, but did not generalize on offset2, where the
