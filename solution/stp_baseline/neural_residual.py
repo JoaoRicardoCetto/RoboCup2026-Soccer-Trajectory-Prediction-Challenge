@@ -19,6 +19,7 @@ RESIDUAL_FEATURE_MODES = (
     "motion_context",
     "ball_context",
     "ball_physics_context",
+    "ball_regime_context",
 )
 
 
@@ -381,6 +382,138 @@ def ball_physics_context_summary(
     return np.concatenate(values).astype(np.float32)
 
 
+def one_hot_bucket(value: float, thresholds: tuple[float, ...]) -> np.ndarray:
+    bucket = 0
+    for threshold in thresholds:
+        if value >= threshold:
+            bucket += 1
+    result = np.zeros(len(thresholds) + 1, dtype=np.float32)
+    result[bucket] = 1.0
+    return result
+
+
+def safe_direction(vector: np.ndarray) -> np.ndarray:
+    norm = float(np.linalg.norm(vector))
+    if norm <= 1e-6:
+        return np.zeros(2, dtype=np.float32)
+    return (vector / norm).astype(np.float32)
+
+
+def ball_regime_context_summary(
+    input_df: pd.DataFrame,
+    base_df: pd.DataFrame,
+    heuristic_df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+) -> np.ndarray:
+    values = input_df[["b_x", "b_y"]].tail(8).to_numpy(dtype=np.float32)
+    if len(values) < 2:
+        return np.zeros(50, dtype=np.float32)
+
+    deltas = np.diff(values, axis=0)
+    current_velocity = deltas[-1]
+    previous_velocity = deltas[-2] if len(deltas) >= 2 else np.zeros(2, dtype=np.float32)
+    mean_velocity = (
+        np.mean(deltas[-4:], axis=0)
+        if len(deltas) >= 4
+        else np.mean(deltas, axis=0)
+    )
+    acceleration = current_velocity - previous_velocity
+    current_speed = float(np.linalg.norm(current_velocity))
+    previous_speed = float(np.linalg.norm(previous_velocity))
+    mean_speed = float(np.linalg.norm(mean_velocity))
+    acceleration_norm = float(np.linalg.norm(acceleration))
+    speed_delta = current_speed - previous_speed
+    decay = current_speed / previous_speed if previous_speed > 1e-6 else 1.0
+
+    position = values[-1]
+    goal_vector = np.array([BALL_X_LIMIT - position[0], -position[1]], dtype=np.float32)
+    own_goal_vector = np.array([-BALL_X_LIMIT - position[0], -position[1]], dtype=np.float32)
+    goal_distance = float(np.linalg.norm(goal_vector))
+    own_goal_distance = float(np.linalg.norm(own_goal_vector))
+    velocity_direction = safe_direction(current_velocity)
+    goal_direction = safe_direction(goal_vector)
+    goal_alignment = (
+        float(np.dot(velocity_direction, goal_direction))
+        if current_speed > 1e-6 and goal_distance > 1e-6
+        else 0.0
+    )
+
+    boundary_margin_x = min(BALL_X_LIMIT - position[0], position[0] + BALL_X_LIMIT)
+    boundary_margin_y = min(BALL_Y_LIMIT - position[1], position[1] + BALL_Y_LIMIT)
+    near_x_boundary = 1.0 if boundary_margin_x < 5.0 else 0.0
+    near_y_boundary = 1.0 if boundary_margin_y < 4.0 else 0.0
+    moving_to_goal = 1.0 if goal_alignment > 0.35 else 0.0
+    moving_away_from_goal = 1.0 if goal_alignment < -0.35 else 0.0
+    accelerating = 1.0 if speed_delta > 0.08 else 0.0
+    decelerating = 1.0 if speed_delta < -0.08 else 0.0
+
+    base_path = base_df[["b_x", "b_y"]].head(frames).to_numpy(dtype=np.float32)
+    heuristic_path = heuristic_df[["b_x", "b_y"]].head(frames).to_numpy(dtype=np.float32)
+    physics_path = simulate_ball_physics_path(input_df, frames=frames, decay=0.94)
+    base_mid = base_path[10:20]
+    heuristic_mid = heuristic_path[10:20]
+    physics_mid = physics_path[10:20]
+    mid_disagreement = (base_mid - heuristic_mid) / np.array(
+        [BALL_X_LIMIT, BALL_Y_LIMIT], dtype=np.float32
+    )
+    mid_physics_delta = (base_mid - physics_mid) / np.array(
+        [BALL_X_LIMIT, BALL_Y_LIMIT], dtype=np.float32
+    )
+    mid_disagreement_distance = np.linalg.norm(mid_disagreement, axis=1)
+    mid_physics_distance = np.linalg.norm(mid_physics_delta, axis=1)
+
+    base_summary = ball_path_summary(base_df, frames)
+    heuristic_summary = ball_path_summary(heuristic_df, frames)
+    physics_comparison = ball_path_comparison_summary(base_df, physics_path)
+
+    scalars = np.array(
+        [
+            current_velocity[0] / BALL_X_LIMIT,
+            current_velocity[1] / BALL_Y_LIMIT,
+            mean_velocity[0] / BALL_X_LIMIT,
+            mean_velocity[1] / BALL_Y_LIMIT,
+            acceleration[0] / BALL_X_LIMIT,
+            acceleration[1] / BALL_Y_LIMIT,
+            current_speed / 3.0,
+            previous_speed / 3.0,
+            mean_speed / 3.0,
+            acceleration_norm / 3.0,
+            speed_delta / 3.0,
+            decay,
+            goal_alignment,
+            goal_distance / BALL_X_LIMIT,
+            own_goal_distance / BALL_X_LIMIT,
+            boundary_margin_x / BALL_X_LIMIT,
+            boundary_margin_y / BALL_Y_LIMIT,
+            near_x_boundary,
+            near_y_boundary,
+            moving_to_goal,
+            moving_away_from_goal,
+            accelerating,
+            decelerating,
+            float(np.mean(mid_disagreement[:, 0])),
+            float(np.mean(mid_disagreement[:, 1])),
+            float(np.mean(mid_disagreement_distance)),
+            float(np.max(mid_disagreement_distance)),
+            float(np.mean(mid_physics_delta[:, 0])),
+            float(np.mean(mid_physics_delta[:, 1])),
+            float(np.mean(mid_physics_distance)),
+            float(np.max(mid_physics_distance)),
+        ],
+        dtype=np.float32,
+    )
+
+    return np.concatenate(
+        [
+            scalars,
+            one_hot_bucket(current_speed, (0.25, 0.75, 1.50, 2.50)),
+            one_hot_bucket(abs(goal_alignment), (0.25, 0.55, 0.80)),
+            base_summary[:3] - heuristic_summary[:3],
+            physics_comparison,
+        ]
+    ).astype(np.float32)
+
+
 def build_feature_vector(
     input_df: pd.DataFrame,
     base_df: pd.DataFrame,
@@ -396,7 +529,12 @@ def build_feature_vector(
         normalized_history(input_df, history_frames),
         normalized_future(base_df, frames),
     ]
-    if feature_mode in ("motion_context", "ball_context", "ball_physics_context"):
+    if feature_mode in (
+        "motion_context",
+        "ball_context",
+        "ball_physics_context",
+        "ball_regime_context",
+    ):
         if heuristic_df is None:
             raise ValueError(f"{feature_mode} features require heuristic predictions.")
         values.extend(
@@ -407,10 +545,12 @@ def build_feature_vector(
                 disagreement_summary(base_df, heuristic_df, frames),
             ]
         )
-    if feature_mode in ("ball_context", "ball_physics_context"):
+    if feature_mode in ("ball_context", "ball_physics_context", "ball_regime_context"):
         values.append(ball_context_summary(input_df, base_df, heuristic_df, frames))
-    if feature_mode == "ball_physics_context":
+    if feature_mode in ("ball_physics_context", "ball_regime_context"):
         values.append(ball_physics_context_summary(input_df, base_df, heuristic_df, frames))
+    if feature_mode == "ball_regime_context":
+        values.append(ball_regime_context_summary(input_df, base_df, heuristic_df, frames))
     return np.concatenate(values).astype(np.float32)
 
 
