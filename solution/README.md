@@ -195,6 +195,12 @@ base:
 python solution/train_torch_temporal_residual.py --train-input .agent/cyrus-helios-split/train/input --train-base .agent/cyrus-helios-split/train/template-ball-motion-k10-b075-p078 --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-base .agent/cyrus-helios-split/validation/template-ball-motion-k10-b075-p078 --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/torch-ball-temporal-gru-h192-f30.pt --report .agent/torch-ball-temporal-gru-h192-f30-report.md --target-columns b_x b_y --history-frames 30 --hidden-size 192 --dropout 0.12 --epochs 700 --batch-size 64 --learning-rate 0.0007 --weight-decay 0.0002 --endpoint-weight 0.08 --mse-weight 0.02 --frame-weight-ranges 11-20:2.0,21-30:1.10 --patience 80 --seed 20260630 --device cpu --alphas 0,0.10,0.20,0.30,0.40,0.50,0.65,0.75,0.85,0.95,1.05
 ```
 
+Optional ball-only temporal Transformer experiment:
+
+```bash
+python solution/train_torch_temporal_residual.py --train-input .agent/cyrus-helios-split/train/input --train-base .agent/cyrus-helios-split/train/template-ball-motion-k10-b075-p078 --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-base .agent/cyrus-helios-split/validation/template-ball-motion-k10-b075-p078 --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/torch-ball-temporal-transformer-h192-l3-f30.pt --report .agent/torch-ball-temporal-transformer-h192-l3-f30-report.md --target-columns b_x b_y --history-frames 30 --model-kind transformer --hidden-size 192 --num-layers 3 --num-heads 4 --dropout 0.12 --epochs 700 --batch-size 64 --learning-rate 0.0006 --weight-decay 0.0002 --endpoint-weight 0.08 --mse-weight 0.02 --frame-weight-ranges 11-20:2.0,21-30:1.10 --patience 90 --seed 20260631 --device cpu --alphas 0,0.10,0.20,0.30,0.40,0.50,0.65,0.75,0.85,0.95,1.05
+```
+
 Generate validation predictions with a trained PyTorch temporal residual model:
 
 ```bash
@@ -261,6 +267,11 @@ step adds a ball-only temporal GRU correction at ball weight `0.05`. The final
 promoted validation results are `2.4033` on the original split, `2.3744` on the
 offset2 split, and `2.6548` on the conservative offset4 top-stack gate at the
 same promoted temporal weight.
+
+The ball-only temporal Transformer was tested after the GRU. It improved the
+template baseline to `2.7854`, but did not beat the GRU (`2.7731`) or the
+ball-regime residual (`2.7584`) as a standalone model. It was not promoted
+because its best blend weight was `0.00` on both primary validation splits.
 
 Additional motion-context seeds were tested. Seed `20260622` improved the
 original split blend to `2.4414`, but did not generalize on offset2, where the
