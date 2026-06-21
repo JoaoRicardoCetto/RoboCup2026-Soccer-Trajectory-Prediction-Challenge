@@ -138,6 +138,12 @@ Train the second-stage ball-only residual after generating primary predictions:
 python solution/train_neural_residual_from_base.py --train-input .agent/cyrus-helios-split/train/input --train-base .agent/cyrus-helios-split/train/neural-primary-ball-motion-k10-b075-p078-a090 --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-base .agent/cyrus-helios-split/validation/neural-primary-ball-motion-k10-b075-p078-a090 --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/ball-residual-stage2-ball-motion-k10-h032.npz --report .agent/ball-residual-stage2-ball-motion-k10-h032-report.md --target-columns b_x b_y --hidden-size 32 --epochs 300 --batch-size 64 --learning-rate 0.0008 --weight-decay 0.001 --history-frames 6
 ```
 
+Train a context model from precomputed base and heuristic predictions:
+
+```bash
+python solution/train_neural_residual_from_base.py --train-input .agent/cyrus-helios-split/train/input --train-base .agent/cyrus-helios-split/train/template-ball-motion-k10-b075-p078 --train-gt .agent/cyrus-helios-split/train/ground-truth --train-heuristic .agent/cyrus-helios-split/train/heuristic-submission --validation-input .agent/cyrus-helios-split/validation/input --validation-base .agent/cyrus-helios-split/validation/template-ball-motion-k10-b075-p078 --validation-gt .agent/cyrus-helios-split/validation/ground-truth --validation-heuristic .agent/cyrus-helios-split/validation/heuristic-submission --model-output .agent/neural-residual-ball-context-k10-b075-p078.npz --report .agent/neural-residual-ball-context-k10-b075-p078-report.md --residual-feature-mode ball_context --hidden-size 192 --epochs 300 --patience 40 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001 --history-frames 6
+```
+
 Generate validation predictions with the combined residual models:
 
 ```bash
