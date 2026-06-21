@@ -115,7 +115,9 @@ python solution/generate_torch_residual_mlp_submission.py --input test-data --te
 python solution/blend_submissions.py --inputs .agent/final-torch-residual-mlp-ball-context-h256-l3 .agent/final-torch-residual-mlp-ball-context-h256-l3-seed20260625 .agent/final-torch-residual-mlp-ball-context-h256-l3-seed20260626 .agent/final-torch-residual-mlp-ball-context-h256-l3-rs020-e005-m001 --weights 3 1 1 1 --output .agent/final-torch-residual-mlp-ball-context-h256-l3-ensemble3111
 python solution/blend_submissions.py --inputs .agent/final-before-torch-mlp .agent/final-torch-residual-mlp-ball-context-h256-l3-ensemble3111 --weights 0.65 0.35 --output .agent/final-before-ball-physics
 python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-physics-residual-h192-l3 --model .agent/torch-ball-physics-residual-h192-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
-python solution/blend_submission_groups.py --base .agent/final-before-ball-physics --candidate .agent/final-ball-physics-residual-h192-l3 --output submission --group ball:b:0.30 --default-weight 0
+python solution/blend_submission_groups.py --base .agent/final-before-ball-physics --candidate .agent/final-ball-physics-residual-h192-l3 --output .agent/final-before-role-attacking-support --group ball:b:0.30 --default-weight 0
+python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-role-attacking-support-h224-l3 --model .agent/torch-role-attacking-support-h224-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/blend_submission_groups.py --base .agent/final-before-role-attacking-support --candidate .agent/final-role-attacking-support-h224-l3 --output submission --group attacking_support:l7,l8,l9,l10,l11:0.35 --default-weight 0
 ```
 
 Train the current residual neural model:
@@ -238,8 +240,9 @@ recommended blend component.
 The current promoted submission adds a grouped ball-context residual correction
 on top of the motion-context blend, then blends in a PyTorch deep residual MLP
 ensemble with weight `0.35`, followed by a ball-only physics residual
-correction with ball weight `0.30`. The final promoted validation results are
-`2.4135` on the original split and `2.3865` on the offset2 split.
+correction with ball weight `0.30`, and an attacking-support role residual
+correction with `l7-l11` weight `0.35`. The final promoted validation results
+are `2.4055` on the original split and `2.3772` on the offset2 split.
 
 Additional motion-context seeds were tested. Seed `20260622` improved the
 original split blend to `2.4414`, but did not generalize on offset2, where the
@@ -290,6 +293,8 @@ The current implementation is intentionally simple:
 - Train an optional ball-only physics residual model that adds simulated ball
   paths, decay candidates, boundary interaction features, and ball-only target
   columns.
+- Train optional role-specialized residual models for object groups with
+  different behavior, starting with attacking support players `l7-l11`.
 - Use reproducible blend sweep reports to tune global and ball/player-specific
   component weights.
 - Catalog official RoboCup2D data archives so larger template libraries can be
