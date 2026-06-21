@@ -14,7 +14,12 @@ from .schema import evaluated_columns
 from .submission import generate_submission
 from .templates import generate_template_blend_submission
 
-RESIDUAL_FEATURE_MODES = ("standard", "motion_context", "ball_context")
+RESIDUAL_FEATURE_MODES = (
+    "standard",
+    "motion_context",
+    "ball_context",
+    "ball_physics_context",
+)
 
 
 @dataclass(frozen=True)
@@ -252,6 +257,130 @@ def ball_context_summary(
     ).astype(np.float32)
 
 
+def simulate_ball_physics_path(
+    input_df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+    decay: float = 0.94,
+    restitution: float = 0.70,
+) -> np.ndarray:
+    values = input_df[["b_x", "b_y"]].tail(2).to_numpy(dtype=np.float32)
+    if len(values) == 0:
+        return np.zeros((frames, 2), dtype=np.float32)
+    position = values[-1].astype(np.float32)
+    velocity = values[-1] - values[-2] if len(values) >= 2 else np.zeros(2, dtype=np.float32)
+    path = []
+
+    for _ in range(frames):
+        position = position + velocity
+        if position[0] > BALL_X_LIMIT:
+            position[0] = BALL_X_LIMIT - (position[0] - BALL_X_LIMIT)
+            velocity[0] = -velocity[0] * restitution
+        elif position[0] < -BALL_X_LIMIT:
+            position[0] = -BALL_X_LIMIT + (-BALL_X_LIMIT - position[0])
+            velocity[0] = -velocity[0] * restitution
+
+        if position[1] > BALL_Y_LIMIT:
+            position[1] = BALL_Y_LIMIT - (position[1] - BALL_Y_LIMIT)
+            velocity[1] = -velocity[1] * restitution
+        elif position[1] < -BALL_Y_LIMIT:
+            position[1] = -BALL_Y_LIMIT + (-BALL_Y_LIMIT - position[1])
+            velocity[1] = -velocity[1] * restitution
+
+        position[0] = np.clip(position[0], -BALL_X_LIMIT, BALL_X_LIMIT)
+        position[1] = np.clip(position[1], -BALL_Y_LIMIT, BALL_Y_LIMIT)
+        path.append(position.copy())
+        velocity = velocity * decay
+
+    return np.vstack(path).astype(np.float32)
+
+
+def normalized_ball_path(path: np.ndarray) -> np.ndarray:
+    return (path / np.array([BALL_X_LIMIT, BALL_Y_LIMIT], dtype=np.float32)).reshape(-1)
+
+
+def ball_path_comparison_summary(reference_df: pd.DataFrame, candidate_path: np.ndarray) -> np.ndarray:
+    reference = reference_df[["b_x", "b_y"]].head(len(candidate_path)).to_numpy(dtype=np.float32)
+    delta = (reference - candidate_path) / np.array([BALL_X_LIMIT, BALL_Y_LIMIT], dtype=np.float32)
+    distances = np.linalg.norm(delta, axis=1)
+    return np.array(
+        [
+            float(np.mean(delta[:, 0])),
+            float(np.mean(delta[:, 1])),
+            float(np.mean(distances)),
+            float(np.max(distances)),
+            float(delta[-1, 0]),
+            float(delta[-1, 1]),
+            float(distances[-1]),
+        ],
+        dtype=np.float32,
+    )
+
+
+def ball_physics_scalar_summary(input_df: pd.DataFrame) -> np.ndarray:
+    values = input_df[["b_x", "b_y"]].tail(8).to_numpy(dtype=np.float32)
+    if len(values) < 2:
+        return np.zeros(12, dtype=np.float32)
+
+    deltas = np.diff(values, axis=0)
+    speeds = np.linalg.norm(deltas, axis=1)
+    current_velocity = deltas[-1]
+    previous_velocity = deltas[-2] if len(deltas) >= 2 else np.zeros(2, dtype=np.float32)
+    acceleration = current_velocity - previous_velocity
+    current_speed = float(np.linalg.norm(current_velocity))
+    previous_speed = float(np.linalg.norm(previous_velocity))
+    observed_decay = current_speed / previous_speed if previous_speed > 1e-6 else 1.0
+    goal_vector = np.array([BALL_X_LIMIT - values[-1, 0], -values[-1, 1]], dtype=np.float32)
+    goal_distance = float(np.linalg.norm(goal_vector))
+    goal_alignment = (
+        float(np.dot(current_velocity, goal_vector) / (current_speed * goal_distance))
+        if current_speed > 1e-6 and goal_distance > 1e-6
+        else 0.0
+    )
+    boundary_margin_x = min(BALL_X_LIMIT - values[-1, 0], values[-1, 0] + BALL_X_LIMIT)
+    boundary_margin_y = min(BALL_Y_LIMIT - values[-1, 1], values[-1, 1] + BALL_Y_LIMIT)
+
+    return np.array(
+        [
+            current_velocity[0] / BALL_X_LIMIT,
+            current_velocity[1] / BALL_Y_LIMIT,
+            acceleration[0] / BALL_X_LIMIT,
+            acceleration[1] / BALL_Y_LIMIT,
+            current_speed / 3.0,
+            previous_speed / 3.0,
+            float(np.mean(speeds)) / 3.0,
+            float(np.std(speeds)) / 3.0,
+            observed_decay,
+            goal_alignment,
+            boundary_margin_x / BALL_X_LIMIT,
+            boundary_margin_y / BALL_Y_LIMIT,
+        ],
+        dtype=np.float32,
+    )
+
+
+def ball_physics_context_summary(
+    input_df: pd.DataFrame,
+    base_df: pd.DataFrame,
+    heuristic_df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+) -> np.ndarray:
+    decays = (0.88, 0.94, 0.97, 1.00)
+    physics_paths = [
+        simulate_ball_physics_path(input_df, frames=frames, decay=decay)
+        for decay in decays
+    ]
+    values: list[np.ndarray] = [ball_physics_scalar_summary(input_df)]
+    for path in physics_paths:
+        values.extend(
+            [
+                normalized_ball_path(path),
+                ball_path_comparison_summary(base_df, path),
+                ball_path_comparison_summary(heuristic_df, path),
+            ]
+        )
+    return np.concatenate(values).astype(np.float32)
+
+
 def build_feature_vector(
     input_df: pd.DataFrame,
     base_df: pd.DataFrame,
@@ -267,7 +396,7 @@ def build_feature_vector(
         normalized_history(input_df, history_frames),
         normalized_future(base_df, frames),
     ]
-    if feature_mode in ("motion_context", "ball_context"):
+    if feature_mode in ("motion_context", "ball_context", "ball_physics_context"):
         if heuristic_df is None:
             raise ValueError(f"{feature_mode} features require heuristic predictions.")
         values.extend(
@@ -278,8 +407,10 @@ def build_feature_vector(
                 disagreement_summary(base_df, heuristic_df, frames),
             ]
         )
-    if feature_mode == "ball_context":
+    if feature_mode in ("ball_context", "ball_physics_context"):
         values.append(ball_context_summary(input_df, base_df, heuristic_df, frames))
+    if feature_mode == "ball_physics_context":
+        values.append(ball_physics_context_summary(input_df, base_df, heuristic_df, frames))
     return np.concatenate(values).astype(np.float32)
 
 
