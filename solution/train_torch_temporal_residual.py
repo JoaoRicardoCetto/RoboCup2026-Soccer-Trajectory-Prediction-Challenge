@@ -71,7 +71,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dropout", type=float, default=0.10)
     parser.add_argument(
         "--model-kind",
-        choices=("gru", "transformer"),
+        choices=("gru", "transformer", "tcn"),
         default="gru",
         help="Temporal model architecture.",
     )

@@ -227,10 +227,92 @@ def make_temporal_model(
             decoder_input = torch.cat([base_future, repeated_context, future_time], dim=-1)
             return self.decoder(decoder_input)
 
+    class TemporalConvBlock(nn.Module):
+        def __init__(self, dilation: int) -> None:
+            super().__init__()
+            self.conv1 = nn.Conv1d(
+                hidden_size,
+                hidden_size,
+                kernel_size=3,
+                padding=dilation,
+                dilation=dilation,
+            )
+            self.norm1 = nn.BatchNorm1d(hidden_size)
+            self.conv2 = nn.Conv1d(
+                hidden_size,
+                hidden_size,
+                kernel_size=3,
+                padding=dilation,
+                dilation=dilation,
+            )
+            self.norm2 = nn.BatchNorm1d(hidden_size)
+            self.dropout = nn.Dropout(dropout)
+            self.activation = nn.GELU()
+
+        def forward(self, features):
+            residual = features
+            output = self.conv1(features)
+            output = self.activation(self.norm1(output))
+            output = self.dropout(output)
+            output = self.conv2(output)
+            output = self.activation(self.norm2(output))
+            output = self.dropout(output)
+            return residual + output
+
+    class TemporalTCNResidualModel(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.input_projection = nn.Linear(history_size + 1, hidden_size)
+            self.blocks = nn.Sequential(
+                *[
+                    TemporalConvBlock(dilation=2**layer_idx)
+                    for layer_idx in range(max(num_layers, 1))
+                ]
+            )
+            self.context_norm = nn.LayerNorm(hidden_size * 2)
+            self.decoder = nn.Sequential(
+                nn.Linear(target_size + hidden_size * 2 + 1, hidden_size),
+                nn.LayerNorm(hidden_size),
+                nn.GELU(),
+                nn.Dropout(dropout),
+                nn.Linear(hidden_size, hidden_size),
+                nn.GELU(),
+                nn.Linear(hidden_size, target_size),
+            )
+
+        def forward(self, history, base_future):
+            batch_size, history_steps, _ = history.shape
+            history_time = torch.linspace(
+                0.0,
+                1.0,
+                history_steps,
+                device=history.device,
+                dtype=history.dtype,
+            )
+            history_time = history_time.view(1, history_steps, 1).expand(batch_size, -1, -1)
+            history_tokens = self.input_projection(torch.cat([history, history_time], dim=-1))
+            encoded = self.blocks(history_tokens.transpose(1, 2)).transpose(1, 2)
+            context = self.context_norm(torch.cat([encoded[:, -1], encoded.mean(dim=1)], dim=-1))
+
+            future_steps = base_future.shape[1]
+            repeated_context = context.unsqueeze(1).expand(-1, future_steps, -1)
+            future_time = torch.linspace(
+                0.0,
+                1.0,
+                future_steps,
+                device=base_future.device,
+                dtype=base_future.dtype,
+            )
+            future_time = future_time.view(1, future_steps, 1).expand(batch_size, -1, -1)
+            decoder_input = torch.cat([base_future, repeated_context, future_time], dim=-1)
+            return self.decoder(decoder_input)
+
     if model_kind == "gru":
         return TemporalGRUResidualModel()
     if model_kind == "transformer":
         return TemporalTransformerResidualModel()
+    if model_kind == "tcn":
+        return TemporalTCNResidualModel()
     raise ValueError(f"Unsupported temporal model kind: {model_kind}")
 
 
