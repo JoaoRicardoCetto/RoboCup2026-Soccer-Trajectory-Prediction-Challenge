@@ -121,7 +121,7 @@ python solution/blend_submission_groups.py --base .agent/final-before-role-attac
 python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-role-defense-low-error-h192-l3 --model .agent/torch-role-defense-low-error-h192-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/blend_submission_groups.py --base .agent/final-before-role-defense-low-error --candidate .agent/final-role-defense-low-error-h192-l3 --output .agent/final-before-ball-midframe-weighted --group defense_low_error:l2,l3,l4,l5,l6:0.10 --default-weight 0
 python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-regime-midframe-h224-l3 --model .agent/torch-ball-regime-midframe-h224-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
-python solution/blend_submission_groups.py --base .agent/final-before-ball-midframe-weighted --candidate .agent/final-ball-regime-midframe-h224-l3 --output .agent/final-before-ball-temporal-gru --group ball:b:0.35 --default-weight 0
+python solution/blend_ball_regimes.py --input test-data --base .agent/final-before-ball-midframe-weighted --candidate .agent/final-ball-regime-midframe-h224-l3 --output .agent/final-before-ball-temporal-gru --default-weight 0.35 --weight slow:0.20 --weight default:0.45
 python solution/generate_torch_temporal_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-temporal-gru-h192-f30 --model .agent/torch-ball-temporal-gru-h192-f30.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/blend_submission_groups.py --base .agent/final-before-ball-temporal-gru --candidate .agent/final-ball-temporal-gru-h192-f30 --output submission --group ball:b:0.05 --default-weight 0
 ```
@@ -268,10 +268,11 @@ ensemble with weight `0.35`, followed by a ball-only physics residual
 correction with ball weight `0.30`, and an attacking-support role residual
 correction with `l7-l11` weight `0.35`. A conservative defensive/low-error
 role residual is applied with `l2-l6` weight `0.10`, followed by a mid-frame
-weighted ball-regime residual at ball weight `0.35`. The final
+weighted ball-regime residual using observed ball-regime weights:
+`slow=0.20`, `default=0.45`, and `0.35` for the remaining regimes. The final
 step adds a ball-only temporal GRU correction at ball weight `0.05`. The final
-promoted validation results are `2.4033` on the original split, `2.3744` on the
-offset2 split, and `2.6548` on the conservative offset4 top-stack gate at the
+promoted validation results are `2.4033` on the original split, `2.3743` on the
+offset2 split, and `2.6533` on the conservative offset4 top-stack gate at the
 same promoted temporal weight.
 
 The ball-only temporal Transformer was tested after the GRU. It improved the
