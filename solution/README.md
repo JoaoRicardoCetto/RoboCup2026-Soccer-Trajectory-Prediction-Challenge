@@ -177,6 +177,12 @@ features for template/heuristic disagreement, recent velocity, and recent
 acceleration. The final blend improved the original split to `2.4537` and the
 offset2 split to `2.4072`.
 
+Additional motion-context seeds were tested. Seed `20260622` improved the
+original split blend to `2.4414`, but did not generalize on offset2, where the
+current promoted motion-context seed remained better (`2.4072` versus `2.4120`).
+The PyTorch temporal component still adds a small gain after motion-context is
+included, so it remains in the recommended recipe.
+
 Catalog official RoboCup2D data archives before downloading large files:
 
 ```bash
