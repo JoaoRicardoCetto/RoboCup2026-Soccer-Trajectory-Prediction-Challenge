@@ -105,7 +105,9 @@ CYRUS/HELIOS scenes:
 python solution/generate_neural_ensemble_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ensemble-ball-motion-seeds20-21-22 --models .agent/neural-residual-ball-motion-k10-b075-p078.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260621.npz .agent/neural-residual-ball-motion-k10-b075-p078-seed20260622.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/generate_torch_temporal_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-torch-temporal-ball-motion-k10 --model .agent/torch-temporal-ball-motion-k10.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-motion-context-k10-b075-p078 --model .agent/neural-residual-motion-context-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
-python solution/blend_submissions.py --inputs .agent/final-ensemble-ball-motion-seeds20-21-22 .agent/final-torch-temporal-ball-motion-k10 .agent/final-motion-context-k10-b075-p078 --weights 0.527 0.093 0.38 --output submission
+python solution/blend_submissions.py --inputs .agent/final-ensemble-ball-motion-seeds20-21-22 .agent/final-torch-temporal-ball-motion-k10 .agent/final-motion-context-k10-b075-p078 --weights 0.527 0.093 0.38 --output .agent/final-before-ball-context
+python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-context-k10-b075-p078 --model .agent/neural-residual-ball-context-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/blend_submission_groups.py --base .agent/final-before-ball-context --candidate .agent/final-ball-context-k10-b075-p078 --output submission --group ball:b:0.15 --group attacking_support:l7,l8,l9,l10,l11:0.25 --group mid_support:l2,l4,l5:0.25 --group stable_low_error:l1,l3,l6:0.10 --default-weight 0
 ```
 
 Train the current residual neural model:
@@ -218,10 +220,9 @@ temporal-only average improved to `2.5875`, but its best blend with the primary
 ensemble reached only `2.4792`, so the single temporal checkpoint remains the
 recommended blend component.
 
-The current promoted submission adds a motion-context residual model with
-features for template/heuristic disagreement, recent velocity, and recent
-acceleration. The final blend improved the original split to `2.4537` and the
-offset2 split to `2.4072`.
+The current promoted submission adds a grouped ball-context residual correction
+on top of the motion-context blend. The final promoted validation results are
+`2.4507` on the original split and `2.3992` on the offset2 split.
 
 Additional motion-context seeds were tested. Seed `20260622` improved the
 original split blend to `2.4414`, but did not generalize on offset2, where the
