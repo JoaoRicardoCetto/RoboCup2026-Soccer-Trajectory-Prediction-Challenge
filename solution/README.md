@@ -163,6 +163,22 @@ Blend the current ensemble with the PyTorch temporal prediction for validation:
 python solution/blend_submissions.py --inputs .agent/cyrus-helios-split/validation/ensemble-ball-motion-seeds20-21-22 .agent/cyrus-helios-split/validation/torch-temporal-ball-motion-k10 --weights 0.85 0.15 --output .agent/cyrus-helios-split/validation/ensemble-plus-torch-temporal-w015
 ```
 
+Run a reproducible blend sweep report:
+
+```bash
+python solution/run_blend_sweep.py --base .agent/cyrus-helios-split/validation/ensemble-plus-torch-temporal-w015 --candidate .agent/cyrus-helios-split/validation/neural-residual-motion-context-k10-b075-p078 --gt .agent/cyrus-helios-split/validation/ground-truth --weights 0,0.10,0.20,0.30,0.35,0.38,0.40,0.42,0.45,0.50 --output .agent/blend-sweep-motion-context-original.md --write-best .agent/cyrus-helios-split/validation/ensemble-temporal-plus-motion-context-sweep-best
+```
+
+Run a ball/player grid sweep:
+
+```bash
+python solution/run_blend_sweep.py --base .agent/cyrus-helios-split/validation/ensemble-plus-torch-temporal-w015 --candidate .agent/cyrus-helios-split/validation/neural-residual-motion-context-k10-b075-p078 --gt .agent/cyrus-helios-split/validation/ground-truth --ball-weights 0,0.20,0.38,0.50 --player-weights 0.20,0.30,0.38,0.45,0.50 --output .agent/blend-sweep-motion-context-ball-player-original.md
+```
+
+The ball/player grid improved only the original split, while offset2 still
+selected the global `0.38/0.38` motion-context weight. Keep the global weight
+until a grouped blend improves both deterministic splits.
+
 The promoted blend weight is `0.15` for the PyTorch temporal prediction. It
 improved the original split from `2.4836` to `2.4789` and the offset2 split
 from `2.4366` to `2.4287`.
@@ -219,6 +235,8 @@ The current implementation is intentionally simple:
 - Train an optional motion-context residual model that receives the usual base
   trajectory plus template/heuristic disagreement, recent velocity, and recent
   acceleration features.
+- Use reproducible blend sweep reports to tune global and ball/player-specific
+  component weights.
 - Catalog official RoboCup2D data archives so larger template libraries can be
   selected deliberately before downloading multi-GB files.
 
