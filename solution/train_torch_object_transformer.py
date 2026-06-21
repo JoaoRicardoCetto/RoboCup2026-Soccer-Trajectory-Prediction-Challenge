@@ -94,6 +94,18 @@ def parse_args() -> argparse.Namespace:
         default=0.0001,
         help="Small regularization weight on predicted normalized residuals.",
     )
+    parser.add_argument(
+        "--ball-loss-weight",
+        type=float,
+        default=1.0,
+        help="Training loss weight for the ball object.",
+    )
+    parser.add_argument(
+        "--player-loss-weight",
+        type=float,
+        default=1.0,
+        help="Training loss weight for each evaluated left-side player.",
+    )
     parser.add_argument("--patience", type=int, default=45)
     parser.add_argument("--seed", type=int, default=20260624)
     parser.add_argument("--device", default="auto", help="Torch device: auto, cpu, cuda, or cuda:0.")
@@ -187,6 +199,8 @@ def main() -> None:
             weight_decay=args.weight_decay,
             endpoint_weight=args.endpoint_weight,
             residual_weight=args.residual_weight,
+            ball_loss_weight=args.ball_loss_weight,
+            player_loss_weight=args.player_loss_weight,
             patience=args.patience,
             seed=args.seed,
             device_name=args.device,
@@ -228,6 +242,8 @@ def main() -> None:
                 "template_feature_mode": args.template_feature_mode,
                 "endpoint_weight": f"{args.endpoint_weight}",
                 "residual_weight": f"{args.residual_weight}",
+                "ball_loss_weight": f"{args.ball_loss_weight}",
+                "player_loss_weight": f"{args.player_loss_weight}",
                 "residual_scale": f"{args.residual_scale}",
                 "validation_error": f"{best[1].overall_average_error:.6f}",
             },

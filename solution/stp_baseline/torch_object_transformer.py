@@ -202,15 +202,19 @@ def field_distance_loss(
     base_future,
     target_future,
     coordinate_scale,
+    object_weights,
     endpoint_weight: float,
     residual_weight: float,
 ):
     prediction_positions = base_future[..., :2] + prediction_residuals
     scaled_error = (prediction_positions - target_future) * coordinate_scale
     distances = (scaled_error.pow(2).sum(dim=-1) + 1e-12).sqrt()
-    loss = distances.mean()
+    weighted_distances = distances * object_weights
+    loss = weighted_distances.mean() / object_weights.mean().clamp_min(1e-6)
     if endpoint_weight > 0:
-        loss = loss + endpoint_weight * distances[:, -1].mean()
+        endpoint_distances = distances[:, -1] * object_weights.squeeze(0).squeeze(0)
+        endpoint_loss = endpoint_distances.mean() / object_weights.mean().clamp_min(1e-6)
+        loss = loss + endpoint_weight * endpoint_loss
     if residual_weight > 0:
         loss = loss + residual_weight * prediction_residuals.pow(2).mean()
     return loss
@@ -230,6 +234,8 @@ def train_object_transformer_model(
     weight_decay: float,
     endpoint_weight: float,
     residual_weight: float,
+    ball_loss_weight: float,
+    player_loss_weight: float,
     patience: int,
     seed: int,
     device_name: str,
@@ -252,6 +258,14 @@ def train_object_transformer_model(
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1))
     coordinate_scale = torch.from_numpy(object_coordinate_scales()).to(device)
+    object_weight_values = np.array(
+        [
+            ball_loss_weight if name == "b" else player_loss_weight
+            for name in train_dataset.object_names
+        ],
+        dtype=np.float32,
+    )
+    object_weights = torch.from_numpy(object_weight_values).view(1, 1, -1).to(device)
 
     train_tensors = TensorDataset(
         torch.from_numpy(train_dataset.history),
@@ -284,6 +298,7 @@ def train_object_transformer_model(
                 base_future,
                 target_future,
                 coordinate_scale,
+                object_weights,
                 endpoint_weight,
                 residual_weight,
             )
@@ -303,6 +318,7 @@ def train_object_transformer_model(
                     validation_base,
                     validation_target,
                     coordinate_scale,
+                    object_weights,
                     endpoint_weight,
                     residual_weight,
                 ).cpu()
