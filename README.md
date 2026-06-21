@@ -15,13 +15,17 @@ python solution/blend_submissions.py --inputs .agent/final-ensemble-ball-motion-
 python solution/generate_neural_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-context-k10-b075-p078 --model .agent/neural-residual-ball-context-k10-b075-p078.npz --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/blend_submission_groups.py --base .agent/final-before-ball-context --candidate .agent/final-ball-context-k10-b075-p078 --output .agent/final-before-torch-mlp --group ball:b:0.15 --group attacking_support:l7,l8,l9,l10,l11:0.25 --group mid_support:l2,l4,l5:0.25 --group stable_low_error:l1,l3,l6:0.10 --default-weight 0
 python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-torch-residual-mlp-ball-context-h256-l3 --model .agent/torch-residual-mlp-ball-context-h256-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
-python solution/blend_submissions.py --inputs .agent/final-before-torch-mlp .agent/final-torch-residual-mlp-ball-context-h256-l3 --weights 0.70 0.30 --output submission
+python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-torch-residual-mlp-ball-context-h256-l3-seed20260625 --model .agent/torch-residual-mlp-ball-context-h256-l3-seed20260625.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-torch-residual-mlp-ball-context-h256-l3-seed20260626 --model .agent/torch-residual-mlp-ball-context-h256-l3-seed20260626.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-torch-residual-mlp-ball-context-h256-l3-rs020-e005-m001 --model .agent/torch-residual-mlp-ball-context-h256-l3-rs020-e005-m001.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/blend_submissions.py --inputs .agent/final-torch-residual-mlp-ball-context-h256-l3 .agent/final-torch-residual-mlp-ball-context-h256-l3-seed20260625 .agent/final-torch-residual-mlp-ball-context-h256-l3-seed20260626 .agent/final-torch-residual-mlp-ball-context-h256-l3-rs020-e005-m001 --weights 3 1 1 1 --output .agent/final-torch-residual-mlp-ball-context-h256-l3-ensemble3111
+python solution/blend_submissions.py --inputs .agent/final-before-torch-mlp .agent/final-torch-residual-mlp-ball-context-h256-l3-ensemble3111 --weights 0.65 0.35 --output submission
 ```
 
 This blends the primary NumPy residual ensemble, a weak PyTorch temporal
 correction, a motion-context residual model, and a weak grouped ball-context
-residual correction. It then applies a PyTorch deep residual MLP trained with
-the ball-context feature set and field-distance loss. The simple baseline is still available with
+residual correction. It then applies a PyTorch deep residual MLP ensemble
+trained with the ball-context feature set and field-distance loss. The simple baseline is still available with
 `python solution/generate_submission.py --input test-data --output submission`.
 
 When ground truth is available, the report command also includes per-object
