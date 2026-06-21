@@ -23,7 +23,9 @@ python solution/blend_submissions.py --inputs .agent/final-before-torch-mlp .age
 python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-ball-physics-residual-h192-l3 --model .agent/torch-ball-physics-residual-h192-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
 python solution/blend_submission_groups.py --base .agent/final-before-ball-physics --candidate .agent/final-ball-physics-residual-h192-l3 --output .agent/final-before-role-attacking-support --group ball:b:0.30 --default-weight 0
 python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-role-attacking-support-h224-l3 --model .agent/torch-role-attacking-support-h224-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
-python solution/blend_submission_groups.py --base .agent/final-before-role-attacking-support --candidate .agent/final-role-attacking-support-h224-l3 --output submission --group attacking_support:l7,l8,l9,l10,l11:0.35 --default-weight 0
+python solution/blend_submission_groups.py --base .agent/final-before-role-attacking-support --candidate .agent/final-role-attacking-support-h224-l3 --output .agent/final-before-role-defense-low-error --group attacking_support:l7,l8,l9,l10,l11:0.35 --default-weight 0
+python solution/generate_torch_residual_mlp_submission.py --input test-data --template-input .agent/cyrus-helios-scenes/input --template-gt .agent/cyrus-helios-scenes/ground-truth --output .agent/final-role-defense-low-error-h192-l3 --model .agent/torch-role-defense-low-error-h192-l3.pt --template-feature-mode ball_motion --template-weight 0.78 --template-count 10 --ball-template-weight 0.75 --player-template-weight 0.78
+python solution/blend_submission_groups.py --base .agent/final-before-role-defense-low-error --candidate .agent/final-role-defense-low-error-h192-l3 --output submission --group defense_low_error:l2,l3,l4,l5,l6:0.10 --default-weight 0
 ```
 
 This blends the primary NumPy residual ensemble, a weak PyTorch temporal
@@ -31,7 +33,8 @@ correction, a motion-context residual model, and a weak grouped ball-context
 residual correction. It then applies a PyTorch deep residual MLP ensemble
 trained with the ball-context feature set and field-distance loss, followed by
 a ball-only physics residual correction and a role-specialized attacking-support
-correction. The simple baseline is still available with
+correction. A conservative defensive/low-error role residual is applied last
+for `l2-l6`. The simple baseline is still available with
 `python solution/generate_submission.py --input test-data --output submission`.
 
 When ground truth is available, the report command also includes per-object
