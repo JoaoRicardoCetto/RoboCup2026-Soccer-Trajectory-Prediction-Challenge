@@ -14,7 +14,7 @@ from .schema import evaluated_columns
 from .submission import generate_submission
 from .templates import generate_template_blend_submission
 
-RESIDUAL_FEATURE_MODES = ("standard", "motion_context")
+RESIDUAL_FEATURE_MODES = ("standard", "motion_context", "ball_context")
 
 
 @dataclass(frozen=True)
@@ -137,6 +137,121 @@ def disagreement_summary(
     return summary.reshape(-1).astype(np.float32)
 
 
+def ball_path_summary(df: pd.DataFrame, frames: int = PREDICT_FRAMES) -> np.ndarray:
+    values = df[["b_x", "b_y"]].head(frames).to_numpy(dtype=np.float32)
+    if len(values) == 0:
+        return np.zeros(8, dtype=np.float32)
+
+    deltas = np.diff(values, axis=0)
+    step_lengths = np.linalg.norm(deltas, axis=1) if len(deltas) else np.zeros(0)
+    total_length = float(np.sum(step_lengths))
+    endpoint = values[-1]
+    start = values[0]
+    displacement = endpoint - start
+    displacement_length = float(np.linalg.norm(displacement))
+    final_step = deltas[-1] if len(deltas) else np.zeros(2, dtype=np.float32)
+    directness = displacement_length / total_length if total_length > 1e-6 else 0.0
+    goal_vector = np.array([BALL_X_LIMIT - endpoint[0], -endpoint[1]], dtype=np.float32)
+    goal_distance = float(np.linalg.norm(goal_vector))
+
+    return np.array(
+        [
+            displacement[0] / BALL_X_LIMIT,
+            displacement[1] / BALL_Y_LIMIT,
+            displacement_length / BALL_X_LIMIT,
+            total_length / BALL_X_LIMIT,
+            directness,
+            final_step[0] / BALL_X_LIMIT,
+            final_step[1] / BALL_Y_LIMIT,
+            goal_distance / BALL_X_LIMIT,
+        ],
+        dtype=np.float32,
+    )
+
+
+def ball_recent_motion_summary(input_df: pd.DataFrame) -> np.ndarray:
+    values = input_df[["b_x", "b_y"]].tail(6).to_numpy(dtype=np.float32)
+    if len(values) < 2:
+        return np.zeros(10, dtype=np.float32)
+
+    deltas = np.diff(values, axis=0)
+    current_velocity = deltas[-1]
+    recent_velocity = (
+        np.mean(deltas[-3:], axis=0)
+        if len(deltas) >= 3
+        else np.mean(deltas, axis=0)
+    )
+    previous_velocity = deltas[-2] if len(deltas) >= 2 else np.zeros(2, dtype=np.float32)
+    acceleration = current_velocity - previous_velocity
+    speed = float(np.linalg.norm(current_velocity))
+    recent_speed = float(np.linalg.norm(recent_velocity))
+    acceleration_norm = float(np.linalg.norm(acceleration))
+    goal_vector = np.array([BALL_X_LIMIT - values[-1, 0], -values[-1, 1]], dtype=np.float32)
+    goal_distance = float(np.linalg.norm(goal_vector))
+    if speed > 1e-6 and goal_distance > 1e-6:
+        goal_alignment = float(np.dot(current_velocity, goal_vector) / (speed * goal_distance))
+    else:
+        goal_alignment = 0.0
+
+    return np.array(
+        [
+            current_velocity[0] / BALL_X_LIMIT,
+            current_velocity[1] / BALL_Y_LIMIT,
+            recent_velocity[0] / BALL_X_LIMIT,
+            recent_velocity[1] / BALL_Y_LIMIT,
+            acceleration[0] / BALL_X_LIMIT,
+            acceleration[1] / BALL_Y_LIMIT,
+            speed / 3.0,
+            recent_speed / 3.0,
+            acceleration_norm / 3.0,
+            goal_alignment,
+        ],
+        dtype=np.float32,
+    )
+
+
+def ball_disagreement_summary(
+    base_df: pd.DataFrame,
+    heuristic_df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+) -> np.ndarray:
+    base_values = base_df[["b_x", "b_y"]].head(frames).to_numpy(dtype=np.float32)
+    heuristic_values = heuristic_df[["b_x", "b_y"]].head(frames).to_numpy(dtype=np.float32)
+    disagreement = base_values - heuristic_values
+    normalized = disagreement / np.array([BALL_X_LIMIT, BALL_Y_LIMIT], dtype=np.float32)
+    distances = np.linalg.norm(normalized, axis=1)
+    endpoint = normalized[-1]
+    mean_vector = np.mean(normalized, axis=0)
+    return np.array(
+        [
+            mean_vector[0],
+            mean_vector[1],
+            float(np.mean(distances)),
+            float(np.max(distances)),
+            endpoint[0],
+            endpoint[1],
+            float(distances[-1]),
+        ],
+        dtype=np.float32,
+    )
+
+
+def ball_context_summary(
+    input_df: pd.DataFrame,
+    base_df: pd.DataFrame,
+    heuristic_df: pd.DataFrame,
+    frames: int = PREDICT_FRAMES,
+) -> np.ndarray:
+    return np.concatenate(
+        [
+            ball_recent_motion_summary(input_df),
+            ball_path_summary(base_df, frames),
+            ball_path_summary(heuristic_df, frames),
+            ball_disagreement_summary(base_df, heuristic_df, frames),
+        ]
+    ).astype(np.float32)
+
+
 def build_feature_vector(
     input_df: pd.DataFrame,
     base_df: pd.DataFrame,
@@ -152,9 +267,9 @@ def build_feature_vector(
         normalized_history(input_df, history_frames),
         normalized_future(base_df, frames),
     ]
-    if feature_mode == "motion_context":
+    if feature_mode in ("motion_context", "ball_context"):
         if heuristic_df is None:
-            raise ValueError("motion_context features require heuristic predictions.")
+            raise ValueError(f"{feature_mode} features require heuristic predictions.")
         values.extend(
             [
                 normalized_prediction_disagreement(base_df, heuristic_df, frames),
@@ -163,6 +278,8 @@ def build_feature_vector(
                 disagreement_summary(base_df, heuristic_df, frames),
             ]
         )
+    if feature_mode == "ball_context":
+        values.append(ball_context_summary(input_df, base_df, heuristic_df, frames))
     return np.concatenate(values).astype(np.float32)
 
 
@@ -347,6 +464,7 @@ def train_residual_mlp(
     learning_rate: float,
     weight_decay: float,
     seed: int,
+    patience: int | None = None,
 ) -> tuple[ResidualMLP, TrainingHistory]:
     rng = np.random.default_rng(seed)
     model = ResidualMLP(
@@ -409,6 +527,8 @@ def train_residual_mlp(
             best_validation_loss = validation_loss
             best_state = {key: value.copy() for key, value in model.state_dict().items()}
             best_epoch = epoch
+        elif patience is not None and patience > 0 and epoch - best_epoch >= patience:
+            break
 
     return ResidualMLP.from_state_dict(best_state), TrainingHistory(
         train_loss=train_losses,

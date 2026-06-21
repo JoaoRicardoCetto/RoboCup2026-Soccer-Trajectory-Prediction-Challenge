@@ -120,6 +120,12 @@ Train the current motion-aware residual neural model:
 python solution/train_neural_residual.py --train-input .agent/cyrus-helios-split/train/input --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/neural-residual-ball-motion-k10-b075-p078.npz --report .agent/neural-residual-ball-motion-k10-b075-p078-report.md --template-feature-mode ball_motion --template-count 10 --template-weight 0.78 --ball-template-weight 0.75 --player-template-weight 0.78 --hidden-size 192 --epochs 300 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001 --history-frames 6
 ```
 
+Train the ball-context residual feature candidate:
+
+```bash
+python solution/train_neural_residual.py --train-input .agent/cyrus-helios-split/train/input --train-gt .agent/cyrus-helios-split/train/ground-truth --validation-input .agent/cyrus-helios-split/validation/input --validation-gt .agent/cyrus-helios-split/validation/ground-truth --model-output .agent/neural-residual-ball-context-k10-b075-p078.npz --report .agent/neural-residual-ball-context-k10-b075-p078-report.md --template-feature-mode ball_motion --template-count 10 --template-weight 0.78 --ball-template-weight 0.75 --player-template-weight 0.78 --residual-feature-mode ball_context --hidden-size 192 --epochs 300 --patience 40 --batch-size 64 --learning-rate 0.001 --weight-decay 0.0001 --history-frames 6
+```
+
 Generate validation predictions with the residual neural model:
 
 ```bash
@@ -247,6 +253,8 @@ The current implementation is intentionally simple:
 - Train an optional motion-context residual model that receives the usual base
   trajectory plus template/heuristic disagreement, recent velocity, and recent
   acceleration features.
+- Train an optional ball-context residual model that adds ball-specific motion,
+  future path, goal-approach, and template/heuristic disagreement summaries.
 - Use reproducible blend sweep reports to tune global and ball/player-specific
   component weights.
 - Catalog official RoboCup2D data archives so larger template libraries can be

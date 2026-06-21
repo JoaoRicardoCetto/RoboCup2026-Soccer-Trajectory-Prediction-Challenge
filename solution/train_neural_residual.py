@@ -75,6 +75,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--weight-decay", type=float, default=0.0001)
     parser.add_argument("--seed", type=int, default=20260620)
     parser.add_argument(
+        "--patience",
+        type=int,
+        help="Optional early-stopping patience measured in epochs without validation-loss improvement.",
+    )
+    parser.add_argument(
         "--alphas",
         default="0,0.05,0.10,0.15,0.20,0.25,0.30,0.40,0.50,0.75,1.0",
         help="Comma-separated residual blend strengths to validate.",
@@ -159,6 +164,7 @@ def main() -> None:
             learning_rate=args.learning_rate,
             weight_decay=args.weight_decay,
             seed=args.seed,
+            patience=args.patience,
         )
 
         predicted_validation_residuals = model.predict(validation_dataset.features)
