@@ -91,7 +91,8 @@ def field_residual_loss(
         loss = distances.mean()
     else:
         weights = frame_weights.reshape(1, PREDICT_FRAMES, 1)
-        loss = (distances * weights).sum() / weights.sum().clamp_min(1e-12) / pair_count
+        per_sample = (distances * weights).sum(dim=(1, 2))
+        loss = (per_sample / weights.sum().clamp_min(1e-12) / pair_count).mean()
     if endpoint_weight > 0:
         loss = loss + endpoint_weight * distances[:, -1].mean()
     if mse_weight > 0:
