@@ -4,6 +4,9 @@ import argparse
 import sys
 from pathlib import Path
 
+import numpy as np
+
+from stp_baseline.constants import PREDICT_FRAMES
 from stp_baseline.neural_residual import (
     build_residual_dataset,
     evaluate_neural_predictions,
@@ -51,6 +54,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--weight-decay", type=float, default=0.0002)
     parser.add_argument("--endpoint-weight", type=float, default=0.10)
     parser.add_argument("--mse-weight", type=float, default=0.02)
+    parser.add_argument(
+        "--frame-weight-ranges",
+        default="",
+        help=(
+            "Optional comma-separated 1-based frame ranges and weights, "
+            "for example 11-20:1.75,21-30:1.10."
+        ),
+    )
     parser.add_argument("--patience", type=int, default=60)
     parser.add_argument("--seed", type=int, default=20260624)
     parser.add_argument("--device", default="auto", help="Torch device: auto, cpu, cuda, or cuda:0.")
@@ -72,6 +83,39 @@ def parse_alphas(raw: str) -> list[float]:
     return [float(value.strip()) for value in raw.split(",") if value.strip()]
 
 
+def parse_frame_weight_ranges(raw: str) -> list[float] | None:
+    if not raw.strip():
+        return None
+    weights = [1.0] * PREDICT_FRAMES
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if ":" not in item:
+            raise ValueError(f"Invalid frame weight range: {item}")
+        frame_range, value = item.split(":", 1)
+        weight = float(value)
+        if weight <= 0:
+            raise ValueError(f"Frame weight must be positive: {item}")
+        if "-" in frame_range:
+            start_text, end_text = frame_range.split("-", 1)
+            start = int(start_text)
+            end = int(end_text)
+        else:
+            start = end = int(frame_range)
+        if start < 1 or end > PREDICT_FRAMES or start > end:
+            raise ValueError(f"Frame range out of bounds: {item}")
+        for frame in range(start - 1, end):
+            weights[frame] = weight
+    return weights
+
+
+def format_frame_weights(weights: list[float] | None) -> str:
+    if weights is None:
+        return ""
+    return ",".join(f"{weight:.6g}" for weight in weights)
+
+
 def main() -> None:
     args = parse_args()
     import_torch()
@@ -81,6 +125,7 @@ def main() -> None:
                 f"{args.residual_feature_mode} requires --train-heuristic and --validation-heuristic."
             )
 
+    frame_weights = parse_frame_weight_ranges(args.frame_weight_ranges)
     train_dataset = build_residual_dataset(
         input_dir=args.train_input,
         base_dir=args.train_base,
@@ -113,6 +158,7 @@ def main() -> None:
         weight_decay=args.weight_decay,
         endpoint_weight=args.endpoint_weight,
         mse_weight=args.mse_weight,
+        frame_weights=None if frame_weights is None else np.array(frame_weights),
         patience=args.patience,
         seed=args.seed,
         device_name=args.device,
@@ -156,6 +202,7 @@ def main() -> None:
             "target_columns": ",".join(args.target_columns),
             "endpoint_weight": f"{args.endpoint_weight}",
             "mse_weight": f"{args.mse_weight}",
+            "frame_weights": format_frame_weights(frame_weights),
             "validation_error": f"{best.evaluation.overall_average_error:.6f}",
         },
     )
@@ -180,4 +227,3 @@ if __name__ == "__main__":
     except (PyTorchRequiredError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-

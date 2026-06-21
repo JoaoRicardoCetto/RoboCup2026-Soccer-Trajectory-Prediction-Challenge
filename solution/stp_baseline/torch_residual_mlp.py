@@ -79,6 +79,7 @@ def field_residual_loss(
     scale,
     endpoint_weight: float,
     mse_weight: float,
+    frame_weights=None,
 ):
     pair_count = target.shape[1] // (PREDICT_FRAMES * 2)
     prediction_pairs = prediction.reshape(-1, PREDICT_FRAMES, pair_count, 2)
@@ -86,7 +87,11 @@ def field_residual_loss(
     scale_pairs = scale.reshape(1, PREDICT_FRAMES, pair_count, 2)
     scaled_error = (prediction_pairs - target_pairs) * scale_pairs
     distances = (scaled_error.pow(2).sum(dim=-1) + 1e-12).sqrt()
-    loss = distances.mean()
+    if frame_weights is None:
+        loss = distances.mean()
+    else:
+        weights = frame_weights.reshape(1, PREDICT_FRAMES, 1)
+        loss = (distances * weights).sum() / weights.sum().clamp_min(1e-12) / pair_count
     if endpoint_weight > 0:
         loss = loss + endpoint_weight * distances[:, -1].mean()
     if mse_weight > 0:
@@ -107,6 +112,7 @@ def train_torch_residual_mlp(
     weight_decay: float,
     endpoint_weight: float,
     mse_weight: float,
+    frame_weights: np.ndarray | None,
     patience: int,
     seed: int,
     device_name: str,
@@ -135,6 +141,11 @@ def train_torch_residual_mlp(
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1))
     scale = torch.from_numpy(future_scales(PREDICT_FRAMES, train_dataset.target_columns)).to(device)
+    frame_weight_tensor = (
+        torch.from_numpy(frame_weights.astype(np.float32)).to(device)
+        if frame_weights is not None
+        else None
+    )
 
     train_tensors = TensorDataset(
         torch.from_numpy(x_train),
@@ -159,7 +170,14 @@ def train_torch_residual_mlp(
             target = target.to(device)
             optimizer.zero_grad(set_to_none=True)
             prediction = model(features)
-            loss = field_residual_loss(prediction, target, scale, endpoint_weight, mse_weight)
+            loss = field_residual_loss(
+                prediction,
+                target,
+                scale,
+                endpoint_weight,
+                mse_weight,
+                frame_weight_tensor,
+            )
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
             optimizer.step()
@@ -177,6 +195,7 @@ def train_torch_residual_mlp(
                     scale,
                     endpoint_weight,
                     mse_weight,
+                    frame_weight_tensor,
                 ).cpu()
             )
 
