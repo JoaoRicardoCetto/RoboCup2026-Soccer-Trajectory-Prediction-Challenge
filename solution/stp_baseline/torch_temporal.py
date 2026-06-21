@@ -131,10 +131,18 @@ def build_temporal_dataset(
     )
 
 
-def make_temporal_model(history_size: int, target_size: int, hidden_size: int, dropout: float):
+def make_temporal_model(
+    history_size: int,
+    target_size: int,
+    hidden_size: int,
+    dropout: float,
+    model_kind: str = "gru",
+    num_layers: int = 2,
+    num_heads: int = 4,
+):
     torch, nn, _, _ = import_torch()
 
-    class TemporalResidualModel(nn.Module):
+    class TemporalGRUResidualModel(nn.Module):
         def __init__(self) -> None:
             super().__init__()
             self.encoder = nn.GRU(
@@ -167,7 +175,63 @@ def make_temporal_model(history_size: int, target_size: int, hidden_size: int, d
             decoder_input = torch.cat([base_future, repeated_context, time_values], dim=-1)
             return self.decoder(decoder_input)
 
-    return TemporalResidualModel()
+    class TemporalTransformerResidualModel(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.input_projection = nn.Linear(history_size + 1, hidden_size)
+            encoder_layer = nn.TransformerEncoderLayer(
+                d_model=hidden_size,
+                nhead=num_heads,
+                dim_feedforward=hidden_size * 4,
+                dropout=dropout,
+                activation="gelu",
+                batch_first=True,
+                norm_first=True,
+            )
+            self.encoder = nn.TransformerEncoder(encoder_layer, num_layers=num_layers)
+            self.context_norm = nn.LayerNorm(hidden_size * 2)
+            self.decoder = nn.Sequential(
+                nn.Linear(target_size + hidden_size * 2 + 1, hidden_size),
+                nn.LayerNorm(hidden_size),
+                nn.GELU(),
+                nn.Dropout(dropout),
+                nn.Linear(hidden_size, hidden_size),
+                nn.GELU(),
+                nn.Linear(hidden_size, target_size),
+            )
+
+        def forward(self, history, base_future):
+            batch_size, history_steps, _ = history.shape
+            history_time = torch.linspace(
+                0.0,
+                1.0,
+                history_steps,
+                device=history.device,
+                dtype=history.dtype,
+            )
+            history_time = history_time.view(1, history_steps, 1).expand(batch_size, -1, -1)
+            history_tokens = self.input_projection(torch.cat([history, history_time], dim=-1))
+            encoded = self.encoder(history_tokens)
+            context = self.context_norm(torch.cat([encoded[:, -1], encoded.mean(dim=1)], dim=-1))
+
+            future_steps = base_future.shape[1]
+            repeated_context = context.unsqueeze(1).expand(-1, future_steps, -1)
+            future_time = torch.linspace(
+                0.0,
+                1.0,
+                future_steps,
+                device=base_future.device,
+                dtype=base_future.dtype,
+            )
+            future_time = future_time.view(1, future_steps, 1).expand(batch_size, -1, -1)
+            decoder_input = torch.cat([base_future, repeated_context, future_time], dim=-1)
+            return self.decoder(decoder_input)
+
+    if model_kind == "gru":
+        return TemporalGRUResidualModel()
+    if model_kind == "transformer":
+        return TemporalTransformerResidualModel()
+    raise ValueError(f"Unsupported temporal model kind: {model_kind}")
 
 
 def temporal_field_residual_loss(
@@ -205,6 +269,9 @@ def train_temporal_model(
     validation_dataset: TemporalDataset,
     hidden_size: int,
     dropout: float,
+    model_kind: str,
+    num_layers: int,
+    num_heads: int,
     epochs: int,
     batch_size: int,
     learning_rate: float,
@@ -227,6 +294,9 @@ def train_temporal_model(
         target_size=train_dataset.base_future.shape[-1],
         hidden_size=hidden_size,
         dropout=dropout,
+        model_kind=model_kind,
+        num_layers=num_layers,
+        num_heads=num_heads,
     ).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=weight_decay)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1))
@@ -378,6 +448,9 @@ def save_temporal_checkpoint(
     history_frames: int,
     hidden_size: int,
     dropout: float,
+    model_kind: str,
+    num_layers: int,
+    num_heads: int,
     alpha: float,
     history_columns: list[str],
     target_columns: list[str],
@@ -392,6 +465,9 @@ def save_temporal_checkpoint(
             "history_frames": history_frames,
             "hidden_size": hidden_size,
             "dropout": dropout,
+            "model_kind": model_kind,
+            "num_layers": num_layers,
+            "num_heads": num_heads,
             "alpha": alpha,
             "device": device_name,
             "metadata": metadata,
@@ -412,6 +488,9 @@ def load_temporal_checkpoint(path: Path, device_name: str):
         target_size=len(target_columns),
         hidden_size=int(checkpoint["hidden_size"]),
         dropout=float(checkpoint["dropout"]),
+        model_kind=str(checkpoint.get("model_kind", "gru")),
+        num_layers=int(checkpoint.get("num_layers", 2)),
+        num_heads=int(checkpoint.get("num_heads", 4)),
     )
     model.load_state_dict(checkpoint["state_dict"])
     device = torch.device(

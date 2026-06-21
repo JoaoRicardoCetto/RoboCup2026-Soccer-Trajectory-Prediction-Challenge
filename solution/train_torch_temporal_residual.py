@@ -69,6 +69,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--history-frames", type=int, default=8)
     parser.add_argument("--hidden-size", type=int, default=128)
     parser.add_argument("--dropout", type=float, default=0.10)
+    parser.add_argument(
+        "--model-kind",
+        choices=("gru", "transformer"),
+        default="gru",
+        help="Temporal model architecture.",
+    )
+    parser.add_argument("--num-layers", type=int, default=2)
+    parser.add_argument("--num-heads", type=int, default=4)
     parser.add_argument("--epochs", type=int, default=250)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--learning-rate", type=float, default=0.001)
@@ -197,6 +205,9 @@ def main() -> None:
             validation_dataset=validation_dataset,
             hidden_size=args.hidden_size,
             dropout=args.dropout,
+            model_kind=args.model_kind,
+            num_layers=args.num_layers,
+            num_heads=args.num_heads,
             epochs=args.epochs,
             batch_size=args.batch_size,
             learning_rate=args.learning_rate,
@@ -231,6 +242,9 @@ def main() -> None:
             history_frames=args.history_frames,
             hidden_size=args.hidden_size,
             dropout=args.dropout,
+            model_kind=args.model_kind,
+            num_layers=args.num_layers,
+            num_heads=args.num_heads,
             alpha=best[0],
             history_columns=train_dataset.history_columns,
             target_columns=args.target_columns,
@@ -242,6 +256,9 @@ def main() -> None:
                 "ball_template_weight": f"{args.ball_template_weight}",
                 "player_template_weight": f"{args.player_template_weight}",
                 "template_feature_mode": args.template_feature_mode,
+                "model_kind": args.model_kind,
+                "num_layers": f"{args.num_layers}",
+                "num_heads": f"{args.num_heads}",
                 "target_columns": ",".join(args.target_columns),
                 "endpoint_weight": f"{args.endpoint_weight}",
                 "mse_weight": f"{args.mse_weight}",
