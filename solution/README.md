@@ -175,6 +175,18 @@ Run a ball/player grid sweep:
 python solution/run_blend_sweep.py --base .agent/cyrus-helios-split/validation/ensemble-plus-torch-temporal-w015 --candidate .agent/cyrus-helios-split/validation/neural-residual-motion-context-k10-b075-p078 --gt .agent/cyrus-helios-split/validation/ground-truth --ball-weights 0,0.20,0.38,0.50 --player-weights 0.20,0.30,0.38,0.45,0.50 --output .agent/blend-sweep-motion-context-ball-player-original.md
 ```
 
+Run a grouped object sweep:
+
+```bash
+python solution/run_blend_sweep.py --base .agent/cyrus-helios-split/validation/ensemble-plus-torch-temporal-w015 --candidate .agent/cyrus-helios-split/validation/neural-residual-motion-context-k10-b075-p078 --gt .agent/cyrus-helios-split/validation/ground-truth --group ball:b:0.20,0.30,0.38,0.50 --group attacking_support:l7,l8,l9,l10,l11:0.30,0.35,0.38,0.40,0.45 --group mid_support:l2,l4,l5:0.30,0.35,0.38,0.40 --group stable_low_error:l1,l3,l6:0.20,0.38,0.50 --default-weight 0.38 --output .agent/blend-sweep-motion-context-groups-original.md
+```
+
+Compare sweep reports across deterministic splits:
+
+```bash
+python solution/compare_blend_reports.py --report original=.agent/blend-sweep-motion-context-groups-original.md --report offset2=.agent/blend-sweep-motion-context-groups-offset2.md --output .agent/blend-sweep-motion-context-groups-comparison.md
+```
+
 The ball/player grid improved only the original split, while offset2 still
 selected the global `0.38/0.38` motion-context weight. Keep the global weight
 until a grouped blend improves both deterministic splits.

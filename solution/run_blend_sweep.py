@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -19,9 +20,16 @@ from stp_baseline.schema import evaluated_columns
 
 @dataclass(frozen=True)
 class BlendSweepResult:
-    ball_weight: float
-    player_weight: float
+    label_weights: dict[str, float]
+    object_weights: dict[str, float]
     evaluation: EvaluationResult
+
+
+@dataclass(frozen=True)
+class ObjectGroup:
+    name: str
+    objects: tuple[str, ...]
+    weights: tuple[float, ...]
 
 
 def parse_args() -> argparse.Namespace:
@@ -44,6 +52,23 @@ def parse_args() -> argparse.Namespace:
         "--player-weights",
         help="Optional comma-separated candidate weights for player columns.",
     )
+    parser.add_argument(
+        "--group",
+        action="append",
+        default=[],
+        metavar="NAME:OBJECTS:WEIGHTS",
+        help=(
+            "Optional custom group sweep. Format example: "
+            "attack:l7,l8,l9,l10,l11:0.30,0.38,0.45. "
+            "Objects not listed in any custom group use --default-weight."
+        ),
+    )
+    parser.add_argument(
+        "--default-weight",
+        type=float,
+        default=0.38,
+        help="Candidate weight for objects not covered by a custom --group.",
+    )
     parser.add_argument("--output", type=Path, help="Optional markdown report path.")
     parser.add_argument("--write-best", type=Path, help="Optional directory for best blended frames.")
     parser.add_argument("--top", type=int, default=20, help="Rows to include in the sorted report table.")
@@ -65,6 +90,10 @@ def validate_frame_names(*frame_sets: dict[str, pd.DataFrame]) -> list[str]:
     return names
 
 
+def evaluated_objects() -> list[str]:
+    return [column[:-2] for column in evaluated_columns()[0::2]]
+
+
 def frames_to_array(frames_by_name: dict[str, pd.DataFrame], names: list[str]) -> np.ndarray:
     columns = evaluated_columns()
     return np.stack(
@@ -75,10 +104,10 @@ def frames_to_array(frames_by_name: dict[str, pd.DataFrame], names: list[str]) -
     )
 
 
-def column_weight_vector(ball_weight: float, player_weight: float) -> np.ndarray:
+def column_weight_vector(object_weights: dict[str, float]) -> np.ndarray:
     return np.array(
         [
-            ball_weight if column.startswith("b_") else player_weight
+            object_weights[column[:-2]]
             for column in evaluated_columns()
         ],
         dtype=np.float64,
@@ -88,15 +117,14 @@ def column_weight_vector(ball_weight: float, player_weight: float) -> np.ndarray
 def blend_frames(
     base_frames: dict[str, pd.DataFrame],
     candidate_frames: dict[str, pd.DataFrame],
-    ball_weight: float,
-    player_weight: float,
+    object_weights: dict[str, float],
 ) -> dict[str, pd.DataFrame]:
     columns = evaluated_columns()
     output: dict[str, pd.DataFrame] = {}
     for name in sorted(base_frames):
         frame = base_frames[name].copy()
         for column in columns:
-            weight = ball_weight if column.startswith("b_") else player_weight
+            weight = object_weights[column[:-2]]
             frame[column] = np.round(
                 (1.0 - weight) * base_frames[name][column].to_numpy(dtype=float)
                 + weight * candidate_frames[name][column].to_numpy(dtype=float),
@@ -111,10 +139,10 @@ def evaluate_blend(
     base_values: np.ndarray,
     candidate_values: np.ndarray,
     gt_values: np.ndarray,
-    ball_weight: float,
-    player_weight: float,
+    label_weights: dict[str, float],
+    object_weights: dict[str, float],
 ) -> BlendSweepResult:
-    weights = column_weight_vector(ball_weight, player_weight).reshape(1, 1, -1)
+    weights = column_weight_vector(object_weights).reshape(1, 1, -1)
     blended = (1.0 - weights) * base_values + weights * candidate_values
     delta = blended - gt_values
     x_delta = delta[:, :, 0::2]
@@ -142,8 +170,8 @@ def evaluate_blend(
             )
         )
     return BlendSweepResult(
-        ball_weight=ball_weight,
-        player_weight=player_weight,
+        label_weights=label_weights,
+        object_weights=object_weights,
         evaluation=EvaluationResult(scores=scores),
     )
 
@@ -166,6 +194,7 @@ def build_report(
         else float("inf"),
     )
     best = sorted_results[0]
+    labels = sorted(best.label_weights)
     lines = [
         "# Blend Sweep Report",
         "",
@@ -176,20 +205,27 @@ def build_report(
         "",
         "## Best Result",
         "",
-        f"- Ball candidate weight: `{best.ball_weight:.3f}`",
-        f"- Player candidate weight: `{best.player_weight:.3f}`",
+        *[
+            f"- {label} candidate weight: `{best.label_weights[label]:.3f}`"
+            for label in labels
+        ],
         f"- Overall average error: `{best.evaluation.overall_average_error:.4f}`",
         f"- Endpoint error: `{mean_endpoint_error(best.evaluation):.4f}`",
         "",
         f"## Top {min(top, len(sorted_results))}",
         "",
-        "| Ball Weight | Player Weight | Overall Average Error | Endpoint Error |",
-        "| ---: | ---: | ---: | ---: |",
+        "| "
+        + " | ".join([f"{label} Weight" for label in labels])
+        + " | Overall Average Error | Endpoint Error |",
+        "| "
+        + " | ".join(["---:" for _ in labels])
+        + " | ---: | ---: |",
     ]
     for result in sorted_results[:top]:
         lines.append(
-            f"| {result.ball_weight:.3f} | {result.player_weight:.3f} | "
-            f"{result.evaluation.overall_average_error:.4f} | "
+            "| "
+            + " | ".join(f"{result.label_weights[label]:.3f}" for label in labels)
+            + f" | {result.evaluation.overall_average_error:.4f} | "
             f"{mean_endpoint_error(result.evaluation):.4f} |"
         )
 
@@ -210,25 +246,103 @@ def build_report(
     return "\n".join(lines)
 
 
-def weight_pairs(args: argparse.Namespace) -> list[tuple[float, float]]:
+def object_weights_from_groups(
+    groups: list[ObjectGroup],
+    values: tuple[float, ...],
+    default: float,
+) -> dict[str, float]:
+    weights = {name: default for name in evaluated_objects()}
+    for group, value in zip(groups, values):
+        for object_name in group.objects:
+            weights[object_name] = value
+    return weights
+
+
+def parse_group(raw: str) -> ObjectGroup:
+    parts = raw.split(":")
+    if len(parts) != 3:
+        raise ValueError(
+            f"Invalid group '{raw}'. Expected format NAME:OBJECTS:WEIGHTS."
+        )
+    name, raw_objects, raw_weights = parts
+    name = name.strip()
+    if not name:
+        raise ValueError(f"Invalid group '{raw}': group name is empty.")
+
+    valid_objects = set(evaluated_objects())
+    objects = tuple(
+        object_name.strip()
+        for object_name in raw_objects.split(",")
+        if object_name.strip()
+    )
+    if not objects:
+        raise ValueError(f"Invalid group '{raw}': at least one object is required.")
+    unknown = sorted(set(objects) - valid_objects)
+    if unknown:
+        raise ValueError(
+            f"Invalid group '{raw}': unknown objects {', '.join(unknown)}."
+        )
+
+    return ObjectGroup(
+        name=name,
+        objects=objects,
+        weights=tuple(parse_float_list(raw_weights)),
+    )
+
+
+def sweep_candidates(args: argparse.Namespace) -> list[tuple[dict[str, float], dict[str, float]]]:
+    custom_groups = [parse_group(raw_group) for raw_group in args.group]
+    if custom_groups:
+        candidates = []
+        for values in product(*[group.weights for group in custom_groups]):
+            label_weights = {
+                group.name: value
+                for group, value in zip(custom_groups, values)
+            }
+            object_weights = object_weights_from_groups(
+                custom_groups,
+                values,
+                default=args.default_weight,
+            )
+            candidates.append((label_weights, object_weights))
+        return candidates
+
     shared_weights = parse_float_list(args.weights)
     if args.ball_weights is None and args.player_weights is None:
-        return [(weight, weight) for weight in shared_weights]
+        return [
+            (
+                {"ball": weight, "players": weight},
+                {
+                    object_name: weight
+                    for object_name in evaluated_objects()
+                },
+            )
+            for weight in shared_weights
+        ]
 
     ball_weights = parse_float_list(args.ball_weights) if args.ball_weights else shared_weights
     player_weights = (
         parse_float_list(args.player_weights) if args.player_weights else shared_weights
     )
-    return [
-        (ball_weight, player_weight)
-        for ball_weight in ball_weights
-        for player_weight in player_weights
-    ]
+    candidates = []
+    for ball_weight in ball_weights:
+        for player_weight in player_weights:
+            object_weights = {
+                object_name: (ball_weight if object_name == "b" else player_weight)
+                for object_name in evaluated_objects()
+            }
+            candidates.append(
+                (
+                    {"ball": ball_weight, "players": player_weight},
+                    object_weights,
+                )
+            )
+    return candidates
 
 
 def main() -> None:
     args = parse_args()
-    pairs = weight_pairs(args)
+    candidates = sweep_candidates(args)
 
     base_frames = read_tracking_frames(args.base)
     candidate_frames = read_tracking_frames(args.candidate)
@@ -244,10 +358,10 @@ def main() -> None:
             base_values,
             candidate_values,
             gt_values,
-            ball_weight,
-            player_weight,
+            label_weights,
+            object_weights,
         )
-        for ball_weight, player_weight in pairs
+        for label_weights, object_weights in candidates
     ]
     report = build_report(args.base, args.candidate, args.gt, results, args.top)
     print(report)
@@ -264,7 +378,7 @@ def main() -> None:
             else float("inf"),
         )
         write_prediction_frames(
-            blend_frames(base_frames, candidate_frames, best.ball_weight, best.player_weight),
+            blend_frames(base_frames, candidate_frames, best.object_weights),
             args.write_best,
         )
 
