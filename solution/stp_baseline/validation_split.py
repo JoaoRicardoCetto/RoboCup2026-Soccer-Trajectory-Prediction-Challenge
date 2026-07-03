@@ -7,6 +7,7 @@ from zipfile import ZipFile
 import pandas as pd
 
 from .constants import PREDICT_FRAMES
+from .mirror import mirror_tracking_frame
 
 
 @dataclass(frozen=True)
@@ -18,8 +19,8 @@ class ExtractedScene:
     input_last_cycle: int
 
 
-def goal_scene_positions(df: pd.DataFrame) -> list[int]:
-    goal_rows = df.index[df["playmode"] == "goal_l"].tolist()
+def goal_scene_positions(df: pd.DataFrame, playmode: str = "goal_l") -> list[int]:
+    goal_rows = df.index[df["playmode"] == playmode].tolist()
     if not goal_rows:
         return []
 
@@ -48,9 +49,9 @@ def is_eligible_goal_scene(
     return bool((history["playmode"] == "play_on").all())
 
 
-def scene_filename_from_name(source_name: str, scene_number: int) -> str:
+def scene_filename_from_name(source_name: str, scene_number: int, suffix: str = "") -> str:
     base = PurePosixPath(source_name).name.removesuffix(".tracking.csv")
-    return f"{base}_scene{scene_number:02d}.tracking.csv"
+    return f"{base}_scene{scene_number:02d}{suffix}.tracking.csv"
 
 
 def split_event_data(event_df: pd.DataFrame, input_last_cycle: int) -> pd.DataFrame:
@@ -70,10 +71,15 @@ def extract_scenes_from_frames(
     history_frames: int,
     predict_frames: int,
     keep_full_history: bool = True,
+    goal_playmode: str = "goal_l",
+    mirror: bool = False,
+    filename_suffix: str = "",
 ) -> list[ExtractedScene]:
     scenes: list[ExtractedScene] = []
 
-    for scene_number, goal_position in enumerate(goal_scene_positions(df), start=1):
+    for scene_number, goal_position in enumerate(
+        goal_scene_positions(df, playmode=goal_playmode), start=1
+    ):
         if not is_eligible_goal_scene(df, goal_position, history_frames, predict_frames):
             continue
 
@@ -91,7 +97,11 @@ def extract_scenes_from_frames(
         if len(target_df) != predict_frames:
             continue
 
-        filename = scene_filename_from_name(source_name, scene_number)
+        if mirror:
+            input_df = mirror_tracking_frame(input_df)
+            target_df = mirror_tracking_frame(target_df)
+
+        filename = scene_filename_from_name(source_name, scene_number, suffix=filename_suffix)
         input_df.to_csv(input_dir / filename, index=False)
         target_df.to_csv(gt_dir / filename, index=False)
 
@@ -123,6 +133,9 @@ def extract_scenes_from_file(
     history_frames: int,
     predict_frames: int,
     keep_full_history: bool = True,
+    goal_playmode: str = "goal_l",
+    mirror: bool = False,
+    filename_suffix: str = "",
 ) -> list[ExtractedScene]:
     df = pd.read_csv(tracking_path)
     event_path = tracking_path.with_name(
@@ -138,6 +151,9 @@ def extract_scenes_from_file(
         history_frames=history_frames,
         predict_frames=predict_frames,
         keep_full_history=keep_full_history,
+        goal_playmode=goal_playmode,
+        mirror=mirror,
+        filename_suffix=filename_suffix,
     )
 
 
@@ -149,6 +165,9 @@ def extract_validation_split(
     recursive: bool = False,
     max_files: int | None = None,
     keep_full_history: bool = True,
+    goal_playmode: str = "goal_l",
+    mirror: bool = False,
+    filename_suffix: str = "",
 ) -> list[ExtractedScene]:
     input_dir = output_dir / "input"
     gt_dir = output_dir / "ground-truth"
@@ -173,6 +192,9 @@ def extract_validation_split(
                 history_frames=history_frames,
                 predict_frames=predict_frames,
                 keep_full_history=keep_full_history,
+                goal_playmode=goal_playmode,
+                mirror=mirror,
+                filename_suffix=filename_suffix,
             )
         )
 
@@ -194,6 +216,9 @@ def extract_validation_split_from_zip(
     predict_frames: int = PREDICT_FRAMES,
     max_files: int | None = None,
     keep_full_history: bool = True,
+    goal_playmode: str = "goal_l",
+    mirror: bool = False,
+    filename_suffix: str = "",
 ) -> list[ExtractedScene]:
     input_dir = output_dir / "input"
     gt_dir = output_dir / "ground-truth"
@@ -249,6 +274,9 @@ def extract_validation_split_from_zip(
                     history_frames=history_frames,
                     predict_frames=predict_frames,
                     keep_full_history=keep_full_history,
+                    goal_playmode=goal_playmode,
+                    mirror=mirror,
+                    filename_suffix=filename_suffix,
                 )
             )
             processed_files += 1

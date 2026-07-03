@@ -39,6 +39,16 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         help="Optional markdown report path.",
     )
+    parser.add_argument(
+        "--by-match",
+        action="store_true",
+        help=(
+            "Group scenes by source match before applying the stride, so every "
+            "scene from the same match lands on the same side of the split. "
+            "Without this flag, scenes from one match can leak across train "
+            "and validation."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -49,6 +59,7 @@ def main() -> None:
         output_dir=args.output,
         validation_stride=args.validation_stride,
         validation_offset=args.validation_offset,
+        by_match=args.by_match,
     )
     report = build_dataset_split_report(args.source, args.output, summary)
     print(report)

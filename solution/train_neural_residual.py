@@ -40,6 +40,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model-output", type=Path, required=True, help="Output .npz model path.")
     parser.add_argument("--report", type=Path, help="Optional markdown report path.")
     parser.add_argument(
+        "--template-input",
+        type=Path,
+        help=(
+            "Optional separate template-retrieval pool input directory. Defaults to "
+            "--train-input so the residual-MLP training rows and the nearest-neighbor "
+            "template pool can be sized independently, for example when augmenting "
+            "training rows with mirrored scenes without also enlarging the template pool."
+        ),
+    )
+    parser.add_argument(
+        "--template-gt",
+        type=Path,
+        help="Optional separate template-retrieval pool ground-truth directory. Defaults to --train-gt.",
+    )
+    parser.add_argument(
         "--profile",
         choices=profile_names(),
         default="local_validation_tuned",
@@ -94,6 +109,8 @@ def parse_alphas(raw: str) -> list[float]:
 def main() -> None:
     args = parse_args()
     config = get_profile(args.profile)
+    template_input_dir = args.template_input if args.template_input is not None else args.train_input
+    template_gt_dir = args.template_gt if args.template_gt is not None else args.train_gt
 
     with TemporaryDirectory() as temp_dir:
         temp_path = Path(temp_dir)
@@ -104,8 +121,8 @@ def main() -> None:
 
         generate_base_predictions(
             input_dir=args.train_input,
-            template_input_dir=args.train_input,
-            template_gt_dir=args.train_gt,
+            template_input_dir=template_input_dir,
+            template_gt_dir=template_gt_dir,
             output_dir=train_base_dir,
             config=config,
             template_weight=args.template_weight,
@@ -117,8 +134,8 @@ def main() -> None:
         )
         generate_base_predictions(
             input_dir=args.validation_input,
-            template_input_dir=args.train_input,
-            template_gt_dir=args.train_gt,
+            template_input_dir=template_input_dir,
+            template_gt_dir=template_gt_dir,
             output_dir=validation_base_dir,
             config=config,
             template_weight=args.template_weight,

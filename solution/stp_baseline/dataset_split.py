@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+
+_SCENE_SUFFIX_RE = re.compile(r"_scene\d+(_mirrored)?\.tracking\.csv$")
 
 
 @dataclass(frozen=True)
@@ -15,6 +18,16 @@ class DatasetSplitSummary:
 
 def tracking_names(input_dir: Path) -> list[str]:
     return sorted(path.name for path in input_dir.glob("*.tracking.csv"))
+
+
+def match_id(scene_name: str) -> str:
+    """Return the source match identifier a scene was extracted from.
+
+    Multiple scenes (goals) can come from the same source match. Splitting
+    by scene name alone lets scenes from the same match land in both train
+    and validation, leaking match-specific quirks across the split.
+    """
+    return _SCENE_SUFFIX_RE.sub("", scene_name)
 
 
 def copy_if_exists(source: Path, destination: Path) -> None:
@@ -44,6 +57,7 @@ def split_scene_dataset(
     output_dir: Path,
     validation_stride: int = 5,
     validation_offset: int = 0,
+    by_match: bool = False,
 ) -> DatasetSplitSummary:
     if validation_stride <= 1:
         raise ValueError("validation_stride must be greater than 1.")
@@ -61,8 +75,21 @@ def split_scene_dataset(
     train_count = 0
     validation_count = 0
 
+    validation_matches: set[str] = set()
+    if by_match:
+        matches = sorted(set(match_id(name) for name in names))
+        validation_matches = {
+            match
+            for index, match in enumerate(matches)
+            if index % validation_stride == validation_offset
+        }
+
     for index, scene_name in enumerate(names):
-        is_validation = index % validation_stride == validation_offset
+        is_validation = (
+            match_id(scene_name) in validation_matches
+            if by_match
+            else index % validation_stride == validation_offset
+        )
         if is_validation:
             copy_scene(
                 scene_name,
