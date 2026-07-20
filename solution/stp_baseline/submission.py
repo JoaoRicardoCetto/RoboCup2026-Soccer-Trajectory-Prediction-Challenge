@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pandas as pd
 
-from .config import BASELINE_CONFIG, PredictionConfig
 from .hints import PredictionHint, build_prediction_hint
 from .motion import predict_positions
 from .schema import tracking_prefixes
@@ -41,11 +40,10 @@ def set_positions_and_velocities(
     prefixes: list[str],
     frames: int,
     hint: PredictionHint,
-    config: PredictionConfig,
 ) -> None:
     predicted: dict[str, list[tuple[float, float]]] = {}
     for prefix in prefixes:
-        predicted[prefix] = predict_positions(df, prefix, frames, hint, config)
+        predicted[prefix] = predict_positions(df, prefix, frames, hint)
 
     for row_idx in range(frames):
         for prefix, positions in predicted.items():
@@ -68,12 +66,8 @@ def set_positions_and_velocities(
             previous_y = y
 
 
-def generate_submission_frame(
-    input_path: Path,
-    df: pd.DataFrame,
-    frames: int,
-    config: PredictionConfig = BASELINE_CONFIG,
-) -> pd.DataFrame:
+def generate_submission_file(input_path: Path, output_path: Path, frames: int) -> None:
+    df = pd.read_csv(input_path)
     if df.empty:
         raise ValueError(f"Input file is empty: {input_path}")
 
@@ -82,35 +76,17 @@ def generate_submission_frame(
         columns=df.columns,
     )
     prefixes = tracking_prefixes(df.columns)
-    hint = build_prediction_hint(input_path, df, config)
+    hint = build_prediction_hint(input_path, df)
 
     set_future_indices(future_df, df, frames)
     set_future_metadata(future_df, df, frames)
-    set_positions_and_velocities(future_df, df, prefixes, frames, hint, config)
-
-    return future_df
-
-
-def generate_submission_file(
-    input_path: Path,
-    output_path: Path,
-    frames: int,
-    config: PredictionConfig = BASELINE_CONFIG,
-) -> None:
-    df = pd.read_csv(input_path)
-    future_df = generate_submission_frame(input_path, df, frames, config)
+    set_positions_and_velocities(future_df, df, prefixes, frames, hint)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     future_df.to_csv(output_path, index=False)
 
 
-def generate_submission(
-    input_dir: Path,
-    output_dir: Path,
-    frames: int,
-    config: PredictionConfig = BASELINE_CONFIG,
-    verbose: bool = True,
-) -> None:
+def generate_submission(input_dir: Path, output_dir: Path, frames: int) -> None:
     tracking_files = sorted(input_dir.glob("*.tracking.csv"))
     if not tracking_files:
         raise FileNotFoundError(f"No .tracking.csv files found in {input_dir}")
@@ -118,7 +94,6 @@ def generate_submission(
     output_dir.mkdir(parents=True, exist_ok=True)
     for input_path in tracking_files:
         output_path = output_dir / input_path.name
-        generate_submission_file(input_path, output_path, frames, config)
-        if verbose:
-            print(f"Wrote {output_path}")
+        generate_submission_file(input_path, output_path, frames)
+        print(f"Wrote {output_path}")
 

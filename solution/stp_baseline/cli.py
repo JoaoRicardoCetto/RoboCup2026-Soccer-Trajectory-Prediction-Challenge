@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .config import get_profile, profile_names
 from .constants import PREDICT_FRAMES
 from .submission import generate_submission
 
@@ -30,16 +29,10 @@ def parse_args() -> argparse.Namespace:
         default=PREDICT_FRAMES,
         help="Number of future frames to predict.",
     )
-    parser.add_argument(
-        "--profile",
-        choices=profile_names(),
-        default="local_validation_tuned",
-        help="Prediction parameter profile.",
-    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    generate_submission(args.input, args.output, args.frames, get_profile(args.profile))
+    generate_submission(args.input, args.output, args.frames)
 
