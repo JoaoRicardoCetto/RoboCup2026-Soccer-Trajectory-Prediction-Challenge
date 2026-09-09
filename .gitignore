@@ -1,0 +1,22 @@
+# Python bytecode and test caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.coverage
+
+# Local Python environments
+.venv/
+venv/
+env/
+
+# Local datasets and generated experiment artifacts
+dataset/
+dataset_organized/
+.agent/
+.candidate_models/
+
+# Trained model checkpoints
+*.pt
+*.pth
+*.npz
