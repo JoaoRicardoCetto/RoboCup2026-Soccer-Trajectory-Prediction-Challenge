@@ -116,7 +116,7 @@ def format_frame_weights(weights: list[float] | None) -> str:
     return ",".join(f"{weight:.6g}" for weight in weights)
 
 
-def main() -> None:
+def main(progress_callback=None) -> None:
     args = parse_args()
     import_torch()
     if args.residual_feature_mode != "standard":
@@ -162,6 +162,7 @@ def main() -> None:
         patience=args.patience,
         seed=args.seed,
         device_name=args.device,
+        progress_callback=progress_callback,
     )
 
     predicted_validation_residuals = predict_torch_residual_mlp(

@@ -3,6 +3,28 @@
 This repository contains data and tools for the RoboCup 2026 Soccer Trajectory
 Prediction challenge.
 
+## Interface web
+
+O **Trajectory Lab** reúne visualização de trajetórias, comparação de previsões,
+experimentos e treinamento local do MLP residual.
+
+Veja o [guia de instalação e inicialização da interface](dashboard/README.md)
+para requisitos, ambiente virtual, uso sem treinamento e solução de problemas.
+
+Início rápido, a partir da raiz deste repositório, com Node.js 22.12+ e Python 3.10+:
+
+```bash
+cd dashboard
+npm ci
+python -m pip install -r ../requirements.txt -r ../requirements-torch.txt
+npm run dev
+```
+
+Abra o endereço informado pelo Vite (normalmente `http://127.0.0.1:5173`).
+O comando inicia a interface e o serviço Python de treinamento. Mantenha o
+terminal aberto; use `Ctrl+C` para encerrar. Dados de treinamento precisam ser
+configurados na aba **Treinamento**; abrir o painel não inicia nenhum treino.
+
 ## Baseline
 
 Generate the current recommended submission:

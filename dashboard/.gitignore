@@ -1,0 +1,11 @@
+node_modules/
+dist/
+public/data/
+public/docs/
+test-results/
+playwright-report/
+.verification/
+*.tsbuildinfo
+*.log
+training-runs/
+__pycache__/

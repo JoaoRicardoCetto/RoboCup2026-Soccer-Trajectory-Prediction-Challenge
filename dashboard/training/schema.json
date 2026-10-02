@@ -1,0 +1,93 @@
+{
+  "history_frames": {
+    "label": "Quadros de histórico",
+    "default": 6,
+    "min": 1,
+    "max": 100,
+    "step": 1
+  },
+  "hidden_size": {
+    "label": "Neurônios por camada",
+    "default": 256,
+    "min": 8,
+    "max": 2048,
+    "step": 1
+  },
+  "num_layers": {
+    "label": "Camadas ocultas",
+    "default": 3,
+    "min": 1,
+    "max": 12,
+    "step": 1
+  },
+  "dropout": {
+    "label": "Dropout",
+    "default": 0.1,
+    "min": 0,
+    "max": 0.9,
+    "step": 0.01
+  },
+  "residual_scale": {
+    "label": "Escala residual",
+    "default": 0.18,
+    "min": 0,
+    "max": 5,
+    "step": 0.01
+  },
+  "epochs": {
+    "label": "Máximo de épocas",
+    "default": 600,
+    "min": 1,
+    "max": 5000,
+    "step": 1
+  },
+  "batch_size": {
+    "label": "Tamanho do lote",
+    "default": 64,
+    "min": 1,
+    "max": 4096,
+    "step": 1
+  },
+  "learning_rate": {
+    "label": "Taxa de aprendizado",
+    "default": 0.0007,
+    "min": 0.00000001,
+    "max": 0.1,
+    "step": "any"
+  },
+  "weight_decay": {
+    "label": "Weight decay",
+    "default": 0.0002,
+    "min": 0,
+    "max": 1,
+    "step": "any"
+  },
+  "endpoint_weight": {
+    "label": "Peso do quadro final",
+    "default": 0.1,
+    "min": 0,
+    "max": 10,
+    "step": 0.01
+  },
+  "mse_weight": {
+    "label": "Peso do MSE",
+    "default": 0.02,
+    "min": 0,
+    "max": 10,
+    "step": 0.01
+  },
+  "patience": {
+    "label": "Paciência (0 desativa)",
+    "default": 60,
+    "min": 0,
+    "max": 5000,
+    "step": 1
+  },
+  "seed": {
+    "label": "Semente",
+    "default": 20260624,
+    "min": 0,
+    "max": 4294967295,
+    "step": 1
+  }
+}

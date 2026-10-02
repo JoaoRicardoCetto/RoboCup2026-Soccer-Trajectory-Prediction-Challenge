@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -117,6 +118,7 @@ def train_torch_residual_mlp(
     patience: int,
     seed: int,
     device_name: str,
+    progress_callback: Callable[[dict], None] | None = None,
 ):
     torch, _, DataLoader, TensorDataset = import_torch()
     torch.manual_seed(seed)
@@ -211,7 +213,13 @@ def train_torch_residual_mlp(
                 for key, value in model.state_dict().items()
             }
             best_epoch = epoch
-        elif patience > 0 and epoch - best_epoch >= patience:
+        if progress_callback is not None:
+            progress_callback({
+                "epoch": epoch, "train_loss": train_loss,
+                "validation_loss": validation_loss, "best_epoch": best_epoch,
+                "device": str(device),
+            })
+        if patience > 0 and epoch - best_epoch >= patience:
             break
 
     if best_state is not None:
